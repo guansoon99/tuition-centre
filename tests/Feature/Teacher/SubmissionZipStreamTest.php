@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Teacher;
 
+use App\Jobs\BuildSubmissionZip;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\Material;
@@ -12,6 +13,7 @@ use App\Support\CourseMedia;
 use App\Support\PrivateFile;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -119,16 +121,84 @@ class SubmissionZipStreamTest extends TestCase
         return $entries;
     }
 
-    public function test_the_download_is_a_stream_not_a_built_file(): void
+    /**
+     * Built by the queue, not the web request: the first click queues the
+     * job and shows a page that waits for it, and the page's check says
+     * "not yet" until the job has run.
+     */
+    public function test_the_first_click_queues_the_zip_and_shows_a_waiting_page(): void
+    {
+        Queue::fake();
+        $this->submitFor($this->enrol('Alice Tan'), 'work.pdf', '%PDF-1.4 alice');
+        $url = route('submissions.download-all', $this->assignment);
+
+        $this->actingAs($this->teacher)->get($url)
+            ->assertOk()
+            ->assertSee('Putting the ZIP together');
+        $this->actingAs($this->teacher)->getJson($url)
+            ->assertExactJson(['ready' => false, 'failed' => false]);
+
+        // A second click while it builds does not queue another.
+        $this->actingAs($this->teacher)->get($url)->assertOk();
+        Queue::assertPushed(BuildSubmissionZip::class, 1);
+    }
+
+    /** Built once, handed out again while nothing new has been submitted. */
+    public function test_the_built_zip_is_reused_until_a_new_submission_arrives(): void
     {
         $this->submitFor($this->enrol('Alice Tan'), 'work.pdf', '%PDF-1.4 alice');
+        $url = route('submissions.download-all', $this->assignment);
+        $disk = Storage::disk(PrivateFile::disk());
+        $folder = \App\Http\Controllers\Teacher\SubmissionController::zipFolder($this->assignment->id);
 
-        $response = $this->actingAs($this->teacher)
-            ->get(route('submissions.download-all', $this->assignment));
+        $this->actingAs($this->teacher)->getJson($url)->assertExactJson(['ready' => true, 'failed' => false]);
+        $this->assertCount(1, $disk->files($folder));
 
-        $response->assertOk();
-        $this->assertInstanceOf(StreamedResponse::class, $response->baseResponse);
-        $this->assertSame('no', $response->headers->get('x-accel-buffering'));
+        Queue::fake();
+        $this->actingAs($this->teacher)->get($url)->assertOk();
+        Queue::assertNothingPushed();
+
+        // Bob hands in: the old ZIP would be missing his work, so a new one.
+        $this->submitFor($this->enrol('Bob Lee'), 'work.pdf', '%PDF-1.4 bob');
+        $this->actingAs($this->teacher)->getJson($url)->assertJson(['ready' => false]);
+        Queue::assertPushed(BuildSubmissionZip::class, 1);
+    }
+
+    public function test_a_failed_build_says_so_and_can_be_tried_again(): void
+    {
+        $this->submitFor($this->enrol('Alice Tan'), 'work.pdf', '%PDF-1.4 alice');
+        $url = route('submissions.download-all', $this->assignment);
+        Queue::fake();
+        $this->actingAs($this->teacher)->get($url);
+        $zipPath = Queue::pushed(BuildSubmissionZip::class)->first()->zipPath;
+
+        (new BuildSubmissionZip($zipPath, []))->failed(new \RuntimeException('R2 was down'));
+
+        $this->actingAs($this->teacher)->getJson($url)->assertExactJson(['ready' => false, 'failed' => true]);
+        $this->actingAs($this->teacher)->get($url)->assertSee('could not be made');
+        // That page cleared the failure, so the next click queues it again.
+        $this->actingAs($this->teacher)->get($url);
+        Queue::assertPushed(BuildSubmissionZip::class, 2);
+    }
+
+    /** ZIPs are copies of students' work: gone with the assignment and after a day. */
+    public function test_kept_zips_are_removed_with_the_assignment_and_after_a_day(): void
+    {
+        $this->submitFor($this->enrol('Alice Tan'), 'work.pdf', '%PDF-1.4 alice');
+        $this->actingAs($this->teacher)->get(route('submissions.download-all', $this->assignment))->assertOk();
+        $disk = Storage::disk(PrivateFile::disk());
+        $folder = \App\Http\Controllers\Teacher\SubmissionController::zipFolder($this->assignment->id);
+        [$zip] = $disk->files($folder);
+
+        $this->artisan('uploads:sweep-leftovers')->assertSuccessful();
+        $disk->assertExists($zip);
+        touch($disk->path($zip), now()->subDays(2)->getTimestamp());
+        $this->artisan('uploads:sweep-leftovers')->assertSuccessful();
+        $disk->assertMissing($zip);
+
+        $this->actingAs($this->teacher)->get(route('submissions.download-all', $this->assignment));
+        $this->assignment->deleteForGood();
+        $this->assertSame([], $disk->allFiles($folder));
     }
 
     public function test_every_submitted_file_is_in_the_zip_with_its_bytes(): void

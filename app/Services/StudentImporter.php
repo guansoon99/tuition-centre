@@ -154,6 +154,7 @@ class StudentImporter
     private function walkRows(array $records, bool $dryRun, bool $allowDuplicates, ?callable $onProgress = null): array
     {
         $results = ['ok' => [], 'skipped' => [], 'errors' => []];
+        $coursesByCode = [];
         $total = count($records);
 
         // Pre-load existing names (case-insensitive) so we can flag duplicates
@@ -176,6 +177,16 @@ class StudentImporter
             ->flip();
         $seenEmails = [];
 
+        // IC numbers, the same way: a UNIQUE index, so withTrashed(). Unlike
+        // a shared name, a shared IC is the same person for certain, so it
+        // is an error even when the admin picked "Create Everyone" — that
+        // button is for two different people with one name.
+        $existingIcs = User::withTrashed()
+            ->whereNotNull('ic_number')
+            ->pluck('ic_number')
+            ->flip();
+        $seenIcs = [];
+
         foreach ($records as $idx => $row) {
             if ($onProgress !== null) {
                 $onProgress($idx, $total);
@@ -197,7 +208,13 @@ class StudentImporter
 
             $course = null;
             if ($courseCode !== '') {
-                $course = Course::where('code', $courseCode)->first();
+                // One lookup per distinct code, not per row: a 500-row file
+                // for one course used to run the same query 500 times.
+                // Same query as before, so matching is unchanged.
+                if (! array_key_exists($courseCode, $coursesByCode)) {
+                    $coursesByCode[$courseCode] = Course::where('code', $courseCode)->first();
+                }
+                $course = $coursesByCode[$courseCode];
                 if (! $course) {
                     $results['errors'][] = [
                         'line' => $line,
@@ -262,6 +279,27 @@ class StudentImporter
                 continue;
             }
 
+            $icNumber = User::normalizeIc((string) ($row['ic_number'] ?? ''));
+
+            if ($icNumber !== null && isset($existingIcs[$icNumber])) {
+                $results['errors'][] = [
+                    'line' => $line,
+                    'name' => $name,
+                    // Vague about who, as for email.
+                    'reason' => "IC number '{$icNumber}' already belongs to an account.",
+                ];
+                continue;
+            }
+
+            if ($icNumber !== null && isset($seenIcs[$icNumber])) {
+                $results['errors'][] = [
+                    'line' => $line,
+                    'name' => $name,
+                    'reason' => "Duplicate IC number in this file (first seen at line {$seenIcs[$icNumber]}).",
+                ];
+                continue;
+            }
+
             // Detect duplicate names — either against existing users or
             // against earlier rows in the same file. When $allowDuplicates
             // is true (admin picked "Create everyone anyway"), we still
@@ -297,6 +335,9 @@ class StudentImporter
             if ($emailKey !== null) {
                 $seenEmails[$emailKey] = $line;
             }
+            if ($icNumber !== null) {
+                $seenIcs[$icNumber] = $line;
+            }
 
             if ($dryRun) {
                 $results['ok'][] = [
@@ -311,7 +352,6 @@ class StudentImporter
             $password = $this->passwords->generate();
 
             $phone = trim((string) ($row['phone'] ?? ''));
-            $icNumber = trim((string) ($row['ic_number'] ?? ''));
             $candidateNumber = trim((string) ($row['candidate_number'] ?? ''));
 
             $user = User::create([
@@ -319,7 +359,7 @@ class StudentImporter
                 'name' => $name,
                 'email' => $email,
                 'phone' => $phone !== '' ? $phone : null,
-                'ic_number' => $icNumber !== '' ? $icNumber : null,
+                'ic_number' => $icNumber,
                 'candidate_number' => $candidateNumber !== '' ? $candidateNumber : null,
                 'password' => $password,
                 'plain_password' => $password, // students only — this is the student import path.

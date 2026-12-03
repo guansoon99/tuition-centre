@@ -71,7 +71,7 @@
                                         {{-- A non-admin cannot remove themselves (CourseTeacherController), so no button. --}}
                                         @if (auth()->user()->hasRole('admin') || ! $t->is(auth()->user()))
                                             <form method="POST" action="{{ route('courses.teachers.destroy', [$course, $t]) }}"
-                                                  onsubmit="return confirm('Unenroll {{ $t->name }}?');">
+                                                  onsubmit="return confirm(@js('Unenroll '.$t->name.'?'));">
                                                 @csrf @method('DELETE')
                                                 <button type="submit"
                                                         class="rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-red-700">

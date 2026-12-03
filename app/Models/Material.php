@@ -2,6 +2,9 @@
 
 namespace App\Models;
 
+use App\Support\CourseMedia;
+use App\Support\PrivateFile;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -205,6 +208,22 @@ class Material extends Model
         'indent',
     ];
 
+    /**
+     * The body as pages show it.
+     *
+     * Bodies saved before uploads used plain paths can hold the server's IP
+     * or the bare domain; they read back as paths (CourseMedia::relativeUrls).
+     *
+     * Images load only when they come into view. A course page holds every
+     * week, most of them folded away, and without this every image in every
+     * past week was fetched on each visit. The editor drops the attribute
+     * again, so it never ends up saved.
+     */
+    protected function body(): Attribute
+    {
+        return Attribute::get(fn (?string $value) => CourseMedia::lazyImages(CourseMedia::relativeUrls($value)));
+    }
+
     protected $casts = [
         'is_published' => 'boolean',
         'published_at' => 'datetime',
@@ -229,6 +248,46 @@ class Material extends Model
     public function submissions(): HasMany
     {
         return $this->hasMany(Submission::class);
+    }
+
+    /**
+     * Delete this material for good, with every file that belongs to it:
+     * its PDF, the images and video in its body that no other lesson uses,
+     * and, for an assignment, the work students submitted and the feedback
+     * returned on it. The submission rows go with the material through the
+     * foreign keys.
+     *
+     * Materials used to be soft-deleted, which hid them but kept everything,
+     * including student work nobody could reach any more. The SoftDeletes
+     * trait stays only so rows hidden that way can still be found and
+     * removed with this.
+     *
+     * Rows first, then files: if the delete fails nothing is lost, and the
+     * paths are collected before the rows that list them disappear.
+     */
+    public function deleteForGood(): void
+    {
+        $courseId = Section::withTrashed()->whereKey($this->section_id)->value('course_id');
+        $embedded = CourseMedia::filenamesIn($this->getRawOriginal('body'));
+
+        $submissionIds = Submission::where('material_id', $this->id)->select('id');
+        $paths = array_merge(
+            array_filter([$this->file_path]),
+            SubmissionFile::whereIn('submission_id', $submissionIds)->pluck('file_path')->all(),
+            FeedbackFile::whereIn('submission_id', $submissionIds)->pluck('file_path')->all(),
+        );
+
+        $this->forceDelete();
+
+        foreach ($paths as $path) {
+            PrivateFile::forget($path);
+        }
+        \Illuminate\Support\Facades\Storage::disk(PrivateFile::disk())
+            ->deleteDirectory(\App\Http\Controllers\Teacher\SubmissionController::zipFolder($this->id));
+
+        if ($courseId) {
+            CourseMedia::purgeUnreferenced($courseId, $embedded, $this->id);
+        }
     }
 
     public function isAssignment(): bool

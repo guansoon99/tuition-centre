@@ -78,7 +78,7 @@
                                     @can('roles.delete')
                                         @unless ($isSystem || $isOwnRole)
                                             <form method="POST" action="{{ route('roles.destroy', $role) }}"
-                                                  onsubmit="return confirm('Delete role {{ $role->name }}? This cannot be undone.');">
+                                                  onsubmit="return confirm(@js('Delete role '.$role->name.'? This cannot be undone.'));">
                                                 @csrf @method('DELETE')
                                                 <button type="submit"
                                                         class="rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-red-700">

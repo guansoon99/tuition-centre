@@ -1,6 +1,16 @@
-    @vite('resources/js/flatpickr.js')
-    @vite('resources/js/tom-select.js')
-    @vite('resources/js/quill.js')
+    {{-- Each tab loads only what it uses (the controller picked $activeTab):
+         date pickers on Teachers, Students and Materials, the searchable
+         dropdown on Teachers and Students, the editor on Materials. Loading
+         all three everywhere cost about 300 KB on tabs that used none. --}}
+    @if (in_array($activeTab, ['teachers', 'students', 'materials'], true))
+        @vite('resources/js/flatpickr.js')
+    @endif
+    @if (in_array($activeTab, ['teachers', 'students'], true))
+        @vite('resources/js/tom-select.js')
+    @endif
+    @if ($activeTab === 'materials')
+        @vite('resources/js/quill.js')
+    @endif
     <style>
         /* Toolbar wraps to the next row when it doesn't fit — no scrollbar,
            no vertical gap between wrapped rows. */

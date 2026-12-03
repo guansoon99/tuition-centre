@@ -68,7 +68,7 @@ class UsersDeleteStudentPermissionTest extends TestCase
             ->post(route('users.bulk-destroy'), ['ids' => [$this->student->id]])
             ->assertRedirect();
 
-        $this->assertSoftDeleted('users', ['id' => $this->student->id]);
+        $this->assertDatabaseMissing('users', ['id' => $this->student->id]);
     }
 
     public function test_delete_student_leaves_teachers_and_admins_alone(): void
@@ -80,7 +80,7 @@ class UsersDeleteStudentPermissionTest extends TestCase
         $this->assertNotSoftDeleted('users', ['id' => $this->teacher->id]);
         $this->assertNotSoftDeleted('users', ['id' => $this->admin->id]);
         // The student in the same batch still goes: the others are skipped, not the request.
-        $this->assertSoftDeleted('users', ['id' => $this->student->id]);
+        $this->assertDatabaseMissing('users', ['id' => $this->student->id]);
     }
 
     public function test_a_student_who_is_also_something_else_is_not_just_a_student(): void

@@ -17,8 +17,8 @@
                  if (! this.selected.length) return;
                  const msg = `Delete ${this.selected.length} user(s)?\n\n`
                      + `Your own account and any admin accounts in the selection will be skipped automatically. `
-                     + `They will no longer be able to log in and will disappear from these lists. `
-                     + `Their enrollments, submissions and activity history are kept, and their usernames stay reserved.`;
+                     + `Students are deleted permanently, together with their enrollments, submissions, grades and uploaded files. This cannot be undone.\n\n`
+                     + `Teachers and staff can no longer log in and disappear from these lists, but their records are kept.`;
                  if (! confirm(msg)) return;
                  this.$refs.bulkDeleteForm.submit();
              },
@@ -194,7 +194,7 @@
                                         @if ($u->id !== auth()->id())
                                             @if ($u->is_active)
                                                 <form method="POST" action="{{ route('users.destroy', $u) }}"
-                                                      onsubmit="return confirm('Deactivate {{ $u->username }}? They won\'t be able to log in.');">
+                                                      onsubmit="return confirm(@js('Deactivate '.$u->username.'? They won\'t be able to log in.'));">
                                                     @csrf @method('DELETE')
                                                     <button type="submit"
                                                             class="min-w-[96px] rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-red-700">

@@ -2,12 +2,16 @@
 
 namespace App\Exports;
 
+use App\Exports\Concerns\WritesFormulasAsText;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 
-class StudentCredentialsExport implements FromArray, ShouldAutoSize, WithHeadings
+class StudentCredentialsExport implements FromArray, ShouldAutoSize, WithCustomValueBinder, WithHeadings
 {
+    use WritesFormulasAsText;
+
     public function __construct(
         private readonly array $okRows,
         private readonly array $skippedRows = [],

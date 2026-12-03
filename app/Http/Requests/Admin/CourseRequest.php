@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Models\Course;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class CourseRequest extends FormRequest
@@ -25,7 +27,26 @@ class CourseRequest extends FormRequest
         $courseId = $this->route('course')?->id;
 
         return [
-            'code' => ['required', 'string', 'max:32', Rule::unique('courses', 'code')->ignore($courseId)],
+            'code' => ['required', 'string', 'max:32', Rule::unique('courses', 'code')->ignore($courseId),
+                // The address is made from the code, so two codes that differ
+                // only in spaces or punctuation ("BIO 1", "BIO-1") would share
+                // one and the save would fail on the database instead.
+                function (string $attribute, mixed $value, \Closure $fail) use ($courseId) {
+                    $slug = Str::slug((string) $value);
+                    if ($slug === '') {
+                        $fail('The course code needs at least one letter or number.');
+
+                        return;
+                    }
+                    $taken = Course::withTrashed()
+                        ->where('slug', $slug)
+                        ->when($courseId, fn ($q) => $q->whereKeyNot($courseId))
+                        ->exists();
+                    if ($taken) {
+                        $fail("Another course already uses the web address \"{$slug}\". Choose a different code.");
+                    }
+                },
+            ],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             // Only jpeg/jpg/png/webp — no gif, bmp, svg. PublicFile

@@ -41,7 +41,9 @@ class PrivateFile extends StoredFile
     ): StreamedResponse {
         return Storage::disk(static::disk())->response($path, $downloadName, [
             'Content-Type' => $mimeType,
-            'Content-Disposition' => $disposition.'; filename="'.addslashes($downloadName).'"',
+            // Same header as the signed-URL path: a Chinese filename needs
+            // the RFC 5987 form, which a plain quoted filename is not.
+            'Content-Disposition' => static::dispositionHeader($disposition, $downloadName),
         ]);
     }
 
@@ -94,6 +96,9 @@ class PrivateFile extends StoredFile
      */
     public static function dispositionHeader(string $disposition, string $filename): string
     {
+        // Symfony refuses / and \ in the name itself too (a title like
+        // "Bab 1/2" threw), so they become underscores in both.
+        $filename = str_replace(['/', '\\'], '_', $filename);
         $fallback = preg_replace('/[^\x20-\x7E]/', '_', $filename) ?? '';
         $fallback = str_replace(['%', '/', '\\', '"'], '_', $fallback);
         $fallback = trim($fallback) !== '' ? $fallback : 'download';
@@ -204,6 +209,22 @@ class PrivateFile extends StoredFile
                 'ContentType' => $contentType,
             ],
         );
+    }
+
+    /**
+     * Move a stored object to another key (on R2: a copy inside the bucket,
+     * then a delete; the bytes never come through this server).
+     *
+     * Used to take a direct upload away from the key its presigned URL
+     * points at, once the upload has passed its checks. The URL stays valid
+     * for a few more minutes and R2 ties it to neither size nor type, so
+     * left in place the checked file could be replaced with anything. After
+     * the move, a second PUT only creates a new object that nothing uses,
+     * which the orphan sweep deletes.
+     */
+    public static function move(string $from, string $to): void
+    {
+        Storage::disk(static::disk())->move($from, $to);
     }
 
     /** Size of the stored object in bytes. */

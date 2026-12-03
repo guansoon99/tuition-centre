@@ -353,8 +353,18 @@ class SubmissionUploadTest extends TestCase
 
         $this->register($key, 'My Essay.pdf')->assertOk();
 
+        // Kept under a new key in the same folder, so the presigned URL can't
+        // be used again to replace the checked file.
         $file = SubmissionFile::firstOrFail();
-        $this->assertSame($key, $file->file_path);
+        $this->assertNotSame($key, $file->file_path);
+        $this->assertStringStartsWith($this->prefix().'/', $file->file_path);
+        $this->assertStringEndsWith('.pdf', $file->file_path);
+        Storage::disk(PrivateFile::disk())->assertMissing($key);
+        Storage::disk(PrivateFile::disk())->assertExists($file->file_path);
+
+        // Registering the same upload again finds nothing to register.
+        $this->register($key, 'My Essay.pdf')->assertNotFound();
+        $this->assertSame(1, SubmissionFile::count());
         $this->assertSame('My Essay.pdf', $file->original_name);
         $this->assertSame('application/pdf', $file->mime_type);
         $this->assertGreaterThan(0, $file->size_bytes);

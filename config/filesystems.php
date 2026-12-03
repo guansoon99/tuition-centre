@@ -121,6 +121,27 @@ return [
             'throw' => false,
         ],
 
+        /*
+         * BACKUP bucket, with its own access key. backup:run writes the
+         * nightly database dump and a copy of every uploaded file here.
+         *
+         * Separate on purpose: if the site's R2 key leaks or a bug deletes
+         * files, this key isn't on the same line, so the backups survive.
+         * Its token should be able to reach this bucket only. Unset (no
+         * BACKUP_R2_BUCKET), backup:run falls back to the old place, the
+         * backups/ folder of the private bucket, and copies no files.
+         */
+        'backup' => [
+            'driver' => 's3',
+            'key' => env('BACKUP_R2_ACCESS_KEY_ID'),
+            'secret' => env('BACKUP_R2_SECRET_ACCESS_KEY'),
+            'region' => 'auto',
+            'bucket' => env('BACKUP_R2_BUCKET'),
+            'endpoint' => env('BACKUP_R2_ENDPOINT', env('R2_ENDPOINT')),
+            'use_path_style_endpoint' => true,
+            'throw' => true,
+        ],
+
     ],
 
     /*

@@ -312,21 +312,8 @@ class MaterialController extends Controller
 
         $course = $material->section->course;
 
-        if ($material->file_path) {
-            PrivateFile::forget($material->file_path);
-        }
-
-        // Images and video embedded in the body are files too — they were
-        // just never cleaned up, because unlike file_path they live inside
-        // the HTML rather than in a column. Deleted here for the same reason
-        // and at the same moment as the PDF above.
-        CourseMedia::purgeUnreferenced(
-            $course->id,
-            CourseMedia::filenamesIn($material->body),
-            $material->id,
-        );
-
-        $material->delete();
+        // For good, with its files and any submissions. See deleteForGood().
+        $material->deleteForGood();
 
         return redirect()
             ->route('courses.edit', [$course, 'tab' => 'materials'])

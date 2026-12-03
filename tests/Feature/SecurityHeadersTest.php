@@ -68,15 +68,11 @@ class SecurityHeadersTest extends TestCase
         $response->assertHeader('Strict-Transport-Security', 'max-age=31536000');
     }
 
-    /**
-     * No CSP is shipped on purpose — see the middleware for why a policy that
-     * kept this app working would block almost nothing. This asserts the
-     * decision rather than the absence of an oversight.
-     */
-    public function test_no_content_security_policy_is_claimed(): void
+    /** The policy itself is covered in Security\ContentSecurityPolicyTest. */
+    public function test_pages_carry_a_content_security_policy(): void
     {
         $this->get('/login')
             ->assertOk()
-            ->assertHeaderMissing('Content-Security-Policy');
+            ->assertHeader('Content-Security-Policy');
     }
 }

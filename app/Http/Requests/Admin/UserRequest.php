@@ -13,6 +13,20 @@ class UserRequest extends FormRequest
         return $this->user()?->hasRole('admin') ?? false;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('ic_number')) {
+            $this->merge(['ic_number' => \App\Models\User::normalizeIc($this->input('ic_number'))]);
+        }
+    }
+
+    public function messages(): array
+    {
+        return [
+            'ic_number.unique' => 'Another account already has this IC number.',
+        ];
+    }
+
     public function rules(): array
     {
         $userId = $this->route('user')?->id;
@@ -37,7 +51,10 @@ class UserRequest extends FormRequest
             'email' => ['nullable', 'email', 'max:255',
                 Rule::unique('users', 'email')->ignore($userId)],
             'phone' => ['nullable', 'string', 'max:32'],
-            'ic_number' => ['nullable', 'string', 'max:32'],
+            // Compared without spaces or dashes (prepareForValidation), the
+            // way it is stored. Soft-deleted staff count, as for email.
+            'ic_number' => ['nullable', 'string', 'max:32',
+                Rule::unique('users', 'ic_number')->ignore($userId)],
             'candidate_number' => ['nullable', 'string', 'max:32'],
             'role' => ['required', Rule::exists('roles', 'name')],
             'is_active' => ['nullable', 'boolean'],

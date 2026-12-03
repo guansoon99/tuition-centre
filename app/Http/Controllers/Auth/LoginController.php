@@ -29,6 +29,14 @@ class LoginController extends Controller
         // the other devices' next request and redirects them to /login.
         Auth::logoutOtherDevices($request->input('password'));
 
+        // That re-hashed the password, but login() already put the old hash's
+        // fingerprint in this session (Laravel 13.3x+), so AuthenticateSession
+        // would end this session too on its next request. Keep this one.
+        $request->session()->put(
+            'password_hash_'.Auth::getDefaultDriver(),
+            Auth::guard()->hashPasswordForCookie($user->getAuthPassword()),
+        );
+
         return redirect()->intended('/');
     }
 

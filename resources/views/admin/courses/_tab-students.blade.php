@@ -111,7 +111,7 @@
                                 </td>
                                 <td class="px-4 py-3 font-mono text-sm text-slate-800">{{ $e->user->username }}</td>
                                 {{-- The generated password students log in with; blank if it was
-                                     never stored (an account made by hand) or has been changed. --}}
+                                     never stored (an account made by hand) or the student has since changed it. --}}
                                 <td class="px-4 py-3 font-mono text-sm text-slate-800">{{ $e->user->plain_password ?? '—' }}</td>
                                 <td class="px-4 py-3 font-mono text-sm text-slate-800" data-login-count>{{ $e->user->login_count }}</td>
                                 <td class="px-4 py-3 font-mono text-sm text-slate-800">{{ $e->enrolled_at?->format('Y-m-d H:i') }}</td>
@@ -120,7 +120,7 @@
                                 <td class="px-4 py-3 text-right">
                                     <div class="flex justify-end gap-2">
                                         <form method="POST" action="{{ route('courses.enrollments.destroy', [$course, $e]) }}"
-                                              onsubmit="return confirm('Unenroll {{ $e->user->username }}?');">
+                                              onsubmit="return confirm(@js('Unenroll '.$e->user->username.'?'));">
                                             @csrf @method('DELETE')
                                             <button type="submit"
                                                     class="rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-red-700">

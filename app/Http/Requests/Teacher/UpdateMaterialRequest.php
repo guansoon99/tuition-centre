@@ -37,7 +37,7 @@ class UpdateMaterialRequest extends FormRequest
                 Material::TYPE_ASSIGNMENT,
             ])],
             'file' => ['nullable', 'file', 'mimes:pdf', 'max:51200'],
-            'external_url' => ['nullable', 'required_if:type,external_link', 'url:http,https'],
+            'external_url' => ['nullable', 'required_if:type,external_link', 'url:http,https', 'max:2048'],
             'body' => ['nullable', 'required_if:type,'.Material::TYPE_MEDIA, 'required_if:type,'.Material::TYPE_ANNOUNCEMENT, 'required_if:type,'.Material::TYPE_PAGE, 'string'],
             'target_date' => ['nullable', 'required_if:type,countdown', 'date'],
             'countdown_theme' => ['nullable', 'string', Rule::in(array_keys(Material::COUNTDOWN_THEMES))],

@@ -114,15 +114,17 @@ class CourseEditTabsTest extends TestCase
      */
     public function test_page_still_pushes_its_styles_and_scripts(): void
     {
-        $response = $this->actingAs($this->admin)
-            ->get("/courses/{$this->course->slug}/edit")
-            ->assertOk();
+        // Per tab since each loads only what it uses; see BundledAssetsTest.
+        $materials = $this->actingAs($this->admin)
+            ->get("/courses/{$this->course->slug}/edit?tab=materials")
+            ->assertOk()->getContent();
+        $students = $this->actingAs($this->admin)
+            ->get("/courses/{$this->course->slug}/edit?tab=students")
+            ->assertOk()->getContent();
 
-        $html = $response->getContent();
-
-        $this->assertStringContainsString('quill', $html, 'Quill assets missing.');
-        $this->assertStringContainsString('flatpickr', $html, 'Flatpickr assets missing.');
-        $this->assertStringContainsString('tom-select', $html, 'Tom Select assets missing.');
+        $this->assertStringContainsString('quill', $materials, 'Quill assets missing.');
+        $this->assertStringContainsString('flatpickr', $materials, 'Flatpickr assets missing.');
+        $this->assertStringContainsString('tom-select', $students, 'Tom Select assets missing.');
     }
 
     public function test_every_tab_uses_the_full_width_of_the_page(): void

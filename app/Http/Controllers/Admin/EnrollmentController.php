@@ -35,6 +35,9 @@ class EnrollmentController extends Controller
         // Use withTrashed so a previously soft-deleted row is restored
         // instead of triggering a UNIQUE constraint violation on INSERT
         // (the soft-deleted row still occupies the composite key slot).
+        // forceFill, not fill: deleted_at isn't fillable, and fill() dropped
+        // it without a word, so the row stayed deleted while the page said
+        // the student was back.
         $existing = Enrollment::withTrashed()
             ->where('user_id', $student->id)
             ->where('course_id', $course->id)
@@ -42,7 +45,7 @@ class EnrollmentController extends Controller
             ->first();
 
         if ($existing) {
-            $existing->fill([
+            $existing->forceFill([
                 'enrolled_at' => $data['enrolled_at'] ?? now(),
                 'expires_at' => $data['expires_at'] ?? null,
                 'is_active' => true,
@@ -148,7 +151,7 @@ class EnrollmentController extends Controller
                 if ($existing->is_active && $existing->deleted_at === null) {
                     $results['already']++;
                 } else {
-                    $existing->fill([
+                    $existing->forceFill([
                         'is_active' => true,
                         'expires_at' => $expiresAt,
                         'deleted_at' => null,

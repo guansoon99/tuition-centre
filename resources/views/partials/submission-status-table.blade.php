@@ -106,7 +106,7 @@
                                     </div>
                                     @if ($statusCanUpload)
                                         <form method="POST" action="{{ route('submission-files.destroy', $statusFile) }}"
-                                              onsubmit="return confirm('Remove {{ addslashes($statusFile->original_name) }}?');">
+                                              onsubmit="return confirm(@js('Remove '.$statusFile->original_name.'?'));">
                                             @csrf @method('DELETE')
                                             <button type="submit" class="text-sm text-red-600 hover:underline">
                                                 Remove

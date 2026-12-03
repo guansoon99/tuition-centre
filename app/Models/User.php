@@ -40,7 +40,92 @@ class User extends Authenticatable
         'login_count' => 'integer',
         'is_active' => 'boolean',
         'password' => 'hashed',
+        // Kept so an admin can tell a student the password the centre issued.
+        // Encrypted with APP_KEY so a database dump or backup alone doesn't
+        // hand out every student's login.
+        'plain_password' => 'encrypted',
     ];
+
+    /**
+     * IC numbers are unique, so "010203-14-5678" and "010203145678" must be
+     * the same value: stored without spaces or dashes, upper-cased (passport
+     * numbers have letters), and blank as NULL — the unique index allows any
+     * number of NULLs but only one ''.
+     */
+    public static function normalizeIc(?string $ic): ?string
+    {
+        $ic = strtoupper(str_replace([' ', '-'], '', trim((string) $ic)));
+
+        return $ic === '' ? null : $ic;
+    }
+
+    protected function icNumber(): \Illuminate\Database\Eloquent\Casts\Attribute
+    {
+        return \Illuminate\Database\Eloquent\Casts\Attribute::make(
+            set: fn (?string $value) => static::normalizeIc($value),
+        );
+    }
+
+    /**
+     * A student account and nothing else. Only these are deleted for good;
+     * staff stay soft-deleted, because the announcements and events they
+     * created cascade away with a real delete.
+     */
+    public function isStudentOnly(): bool
+    {
+        return $this->hasExactRoles(['student']);
+    }
+
+    /**
+     * Remove a student completely: the account row, everything the database
+     * cascades from it (enrollments, submissions with their file and
+     * feedback rows, course views, collapsed sections), the files those rows
+     * pointed at in storage, notifications and roles.
+     *
+     * Feedback files go too: they hang off the student's submission, and
+     * once the submission row is gone nothing could ever reach or remove
+     * them.
+     *
+     * Rows first, then files, the same order as Material::deleteForGood: if
+     * the storage delete fails partway, the worst case is a file nothing
+     * points at (swept by submissions:sweep-orphans), never a row pointing at
+     * a missing file.
+     */
+    public function deleteForGood(): void
+    {
+        $submissionIds = Submission::where('user_id', $this->id)->select('id');
+        // "Download all" ZIPs of assignments they handed in contain their work.
+        $assignmentIds = Submission::where('user_id', $this->id)->distinct()->pluck('material_id');
+        $paths = array_merge(
+            SubmissionFile::whereIn('submission_id', $submissionIds)->pluck('file_path')->all(),
+            FeedbackFile::whereIn('submission_id', $submissionIds)->pluck('file_path')->all(),
+        );
+
+        // No session to clear: sessions are files, and a session whose user
+        // no longer exists is logged out on its next request.
+        \Illuminate\Support\Facades\DB::transaction(function () {
+            $this->notifications()->delete();
+
+            // HasRoles detaches roles and permissions on a force delete.
+            $this->forceDelete();
+        });
+
+        foreach ([
+            \App\Support\Cache\CacheKeys::userEnrolled($this->id),
+            \App\Support\Cache\CacheKeys::userRecent($this->id),
+            \App\Support\Cache\CacheKeys::userCourseMemberships($this->id),
+        ] as $key) {
+            \Illuminate\Support\Facades\Cache::forget($key);
+        }
+
+        foreach ($paths as $path) {
+            \App\Support\PrivateFile::forget($path);
+        }
+        foreach ($assignmentIds as $assignmentId) {
+            \Illuminate\Support\Facades\Storage::disk(\App\Support\PrivateFile::disk())
+                ->deleteDirectory(\App\Http\Controllers\Teacher\SubmissionController::zipFolder($assignmentId));
+        }
+    }
 
     /**
      * Student-side memberships. Named `enrollments` for backwards compat —

@@ -1,5 +1,7 @@
 @include('partials.course-video-uploader')
-    @vite('resources/js/sortable.js')
+    @if ($activeTab === 'materials')
+        @vite('resources/js/sortable.js')
+    @endif
     <script>
         // Asked after a teacher picks an image for a material: show it at its
         // own size, or at a width/height they type, with proportions kept
@@ -498,13 +500,16 @@
         };
 
         document.addEventListener('DOMContentLoaded', () => {
-            flatpickr('[data-flatpickr]', window.FLATPICKR_OPTS);
-            document.querySelectorAll('[data-search-select]').forEach(el => {
-                new TomSelect(el, { create: false, allowEmptyOption: true });
-            });
+            // Each library is only on the tabs that use it (see _styles).
+            if (window.flatpickr) flatpickr('[data-flatpickr]', window.FLATPICKR_OPTS);
+            if (window.TomSelect) {
+                document.querySelectorAll('[data-search-select]').forEach(el => {
+                    new TomSelect(el, { create: false, allowEmptyOption: true });
+                });
+            }
 
             // Drag-and-drop reordering for resource lists inside each section.
-            document.querySelectorAll('[data-sortable-materials]').forEach(list => {
+            if (window.Sortable) document.querySelectorAll('[data-sortable-materials]').forEach(list => {
                 Sortable.create(list, {
                     handle: '.material-drag-handle',
                     animation: 150,

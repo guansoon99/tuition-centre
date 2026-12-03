@@ -148,6 +148,18 @@ infinite redirect loop that looks like an application bug.
 
 then `php artisan config:cache`.
 
+`APP_URL` also decides which host names the app answers to
+(`App\Http\Middleware\TrustHosts`): its host and the www / non-www twin.
+A request for any other name gets a 400. So if the site moves to a new
+domain, change `APP_URL` with the DNS, or every page is refused.
+
+Every HTML page also carries a Content-Security-Policy
+(`App\Http\Middleware\SecurityHeaders`), and browsers post what it blocks to
+`/api/csp-report`, which writes a `Content-Security-Policy blocked something`
+warning to `storage/logs/laravel.log`. If a page stops working after a change
+and the log shows it, `CSP_MODE=report` in `.env` (then `config:cache`) makes
+the browser only report, until the policy is fixed. `CSP_MODE=off` removes it.
+
 **B5. Trust Cloudflare's proxy, and only Cloudflare's.** Behind the proxy
 every request arrives from a Cloudflare IP with the real details in
 `X-Forwarded-*` headers. `App\Http\Middleware\TrustProxies` has to be told
@@ -854,10 +866,28 @@ none of the total ones: disk failure, the droplet being destroyed, a
 compromise that wipes local files too. Those are the cases you keep backups
 for.
 
-**The database only.** Every uploaded file — submissions, material PDFs,
-lesson media, banners, the logo — already lives in R2, so copying them back
-into R2 would buy nothing. The database is the one thing that exists solely on
-the droplet.
+**With a backup bucket (recommended).** Set these in `.env` and the dump goes
+to a bucket of its own, together with a copy of every uploaded file
+(submissions, material PDFs, lesson media, banners) under `files/<disk>/`:
+
+```
+BACKUP_R2_BUCKET=tuition-backup
+BACKUP_R2_ACCESS_KEY_ID=...
+BACKUP_R2_SECRET_ACCESS_KEY=...
+# BACKUP_R2_ENDPOINT defaults to R2_ENDPOINT (same Cloudflare account)
+```
+
+Create the bucket in Cloudflare → R2, then an API token with **Object Read &
+Write on that bucket only**. The point is a second key: if the site's R2 key
+leaks, or a bug deletes files, the backups aren't reachable with it. File
+copies are incremental (only new files each night) and are never deleted, so
+something removed from the site can still be restored. Then
+`php artisan config:cache` and `php artisan backup:run` once to copy
+everything that exists today.
+
+**Without one** (no `BACKUP_R2_BUCKET`): the database only, into `backups/` in
+the site's private bucket, as before. Uploaded files are then not backed up
+anywhere: they exist only in R2.
 
 It holds rows, not files, so a dump stays small: a few hundred KB today, and
 still modest at a few thousand students.

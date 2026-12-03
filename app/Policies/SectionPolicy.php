@@ -22,6 +22,13 @@ class SectionPolicy
     {
         $course = $section->course;
 
+        // A deactivated course is closed to everyone but course managers,
+        // the same as CoursePolicy::view. Without this its materials stayed
+        // reachable by ID after the course itself was switched off.
+        if (! $course->is_active && ! $user->can('courses.view')) {
+            return false;
+        }
+
         if ($user->teaches($course)) {
             return true;
         }

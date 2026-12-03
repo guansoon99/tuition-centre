@@ -68,10 +68,13 @@ Route::middleware(['auth', 'active'])->group(function () {
     // Direct-to-R2 upload, in two steps: presign hands the browser a URL to
     // PUT to, register accepts the object once it has landed. Both are needed
     // — the file bypasses this server entirely in between.
+    // Rate-limited per user: each presign is a URL that can park a file in
+    // the bucket until the orphan sweep finds it. 60 a minute is far more
+    // than a student submitting several files ever needs.
     Route::post('/assignments/{material}/presign', [SubmissionController::class, 'presign'])
-        ->name('submissions.presign');
+        ->middleware('throttle:60,1')->name('submissions.presign');
     Route::post('/assignments/{material}/register', [SubmissionController::class, 'register'])
-        ->name('submissions.register');
+        ->middleware('throttle:60,1')->name('submissions.register');
     // Fallback for disks that cannot presign (dev) and networks that block
     // the R2 endpoint (some schools). Bytes pass through PHP here.
     Route::post('/assignments/{material}/upload', [SubmissionController::class, 'upload'])
@@ -142,9 +145,9 @@ Route::middleware(['auth', 'active'])->group(function () {
         // one upload here large enough that proxying it would hold a worker
         // for the whole transfer and hit Cloudflare's 100MB ceiling.
         Route::post('/courses/{course:id}/media/presign-video', [CourseMediaController::class, 'presignVideo'])
-            ->whereNumber('course')->name('course-media.presign-video');
+            ->middleware('throttle:30,1')->whereNumber('course')->name('course-media.presign-video');
         Route::post('/courses/{course:id}/media/register-video', [CourseMediaController::class, 'registerVideo'])
-            ->whereNumber('course')->name('course-media.register-video');
+            ->middleware('throttle:30,1')->whereNumber('course')->name('course-media.register-video');
         Route::post('/courses/{course:id}/media/video', [CourseMediaController::class, 'uploadVideo'])
             ->whereNumber('course')->name('course-media.upload-video');
         Route::get('/sections/{section}/edit', [TeacherSectionController::class, 'edit'])->name('sections.edit');

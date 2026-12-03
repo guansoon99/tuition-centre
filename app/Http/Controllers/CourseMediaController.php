@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -34,8 +35,22 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class CourseMediaController extends Controller
 {
-    /** Signed URLs are short-lived; a page open for longer just re-requests. */
-    private const URL_TTL_MINUTES = 15;
+    /**
+     * How a signed link is reused. One link per file is signed for an hour
+     * and handed out for the first 50 minutes, so the same image has the same
+     * address on every page view and the browser can keep its copy. The
+     * redirect itself may be reused by the browser for 10 minutes, which is
+     * always inside what is left of the link. A page open for longer just
+     * asks again.
+     */
+    private const URL_TTL_MINUTES = 60;
+
+    private const URL_REUSE_MINUTES = 50;
+
+    private const REDIRECT_MAX_AGE = 600;
+
+    /** File types show() hands out. See the note there. */
+    private const SERVED_EXTENSIONS = ['webp', 'png', 'jpg', 'jpeg', 'mp4', 'webm', 'mov'];
 
     private const VIDEO_EXT = [
         'video/mp4' => 'mp4',
@@ -71,20 +86,44 @@ class CourseMediaController extends Controller
             abort(404);
         }
 
-        $path = CourseMedia::folder($course->id)."/{$folder}/{$file}";
-
-        if (! CourseMedia::exists($path)) {
+        // Only what lessons embed: images and video. Material PDFs share the
+        // materials folder, but they are fetched through the material itself,
+        // which checks it is published; served here they stayed reachable to
+        // anyone in the course who kept the address after it was hidden.
+        if (! in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), self::SERVED_EXTENSIONS, true)) {
             abort(404);
         }
 
+        $path = CourseMedia::folder($course->id)."/{$folder}/{$file}";
         $disk = CourseMedia::disk();
 
         if (config('filesystems.disks.'.$disk.'.driver') === 's3') {
-            // Byte-range requests pass through the redirect, which is what
-            // makes seeking work in a <video> element.
-            return redirect()->away(
-                Storage::disk($disk)->temporaryUrl($path, now()->addMinutes(self::URL_TTL_MINUTES))
+            // No existence check first: it was a round trip to R2 on every
+            // image of every page, and a missing file already gets R2's own
+            // 404 at the end of the redirect.
+            $url = Cache::remember(
+                'course-media-url:'.$disk.':'.$path,
+                now()->addMinutes(self::URL_REUSE_MINUTES),
+                fn () => Storage::disk($disk)->temporaryUrl(
+                    $path,
+                    now()->addMinutes(self::URL_TTL_MINUTES),
+                    // Lets the browser keep the file for as long as the link
+                    // lives. File names are random and never reused, so a
+                    // kept copy can't go stale.
+                    ['ResponseCacheControl' => 'private, max-age='.(self::URL_TTL_MINUTES * 60)],
+                ),
             );
+
+            // Byte-range requests pass through the redirect, which is what
+            // makes seeking work in a <video> element. "private": only this
+            // browser may reuse it, never Cloudflare, since access was checked
+            // for this user.
+            return redirect()->away($url)
+                ->header('Cache-Control', 'private, max-age='.self::REDIRECT_MAX_AGE);
+        }
+
+        if (! CourseMedia::exists($path)) {
+            abort(404);
         }
 
         // The local disk cannot sign, so dev streams instead. Acceptable only
@@ -129,7 +168,7 @@ class CourseMediaController extends Controller
         ]);
 
         $name = Str::uuid().'.'.self::VIDEO_EXT[$validated['content_type']];
-        $key = CourseMedia::materialsFolder($course->id).'/'.$name;
+        $key = CourseMedia::incomingFolder($course->id).'/'.$name;
 
         $signed = CourseMedia::presignPut($key, $validated['size'], $validated['content_type']);
 
@@ -160,7 +199,9 @@ class CourseMediaController extends Controller
         ]);
 
         $name = $validated['name'];
-        $key = CourseMedia::materialsFolder($course->id).'/'.$name;
+        // Only the holding area: a name pointing at a lesson's existing file
+        // finds nothing here, so it can't be "rejected" and deleted.
+        $key = CourseMedia::incomingFolder($course->id).'/'.$name;
 
         if (! CourseMedia::exists($key)) {
             return response()->json(['message' => 'Upload not found — please try again.'], 404);
@@ -183,7 +224,12 @@ class CourseMediaController extends Controller
             return response()->json(['message' => 'That file is not a supported video.'], 422);
         }
 
-        return $this->urlFor($course, $name);
+        // Into the served folder under a name the browser never had, so the
+        // presigned URL can't replace it. See PrivateFile::move.
+        $final = Str::uuid().'.'.pathinfo($name, PATHINFO_EXTENSION);
+        CourseMedia::move($key, CourseMedia::materialsFolder($course->id).'/'.$final);
+
+        return $this->urlFor($course, $final);
     }
 
     /**
@@ -238,7 +284,7 @@ class CourseMediaController extends Controller
                 'course' => $course->id,
                 'folder' => 'materials',
                 'file' => $name,
-            ]),
+            ], false),
         ]);
     }
 

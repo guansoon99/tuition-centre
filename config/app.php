@@ -56,6 +56,14 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    /*
+    | Content-Security-Policy: enforce (default), report (browser only logs
+    | what it would block, nothing breaks) or off. A switch rather than a
+    | code change so a page the policy breaks can be fixed in .env at once.
+    | See App\Http\Middleware\SecurityHeaders.
+    */
+    'csp' => env('CSP_MODE', 'enforce'),
+
     'asset_url' => env('ASSET_URL', '/'),
 
     /*

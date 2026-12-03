@@ -163,4 +163,24 @@ class StudentSurfaceTest extends TestCase
             'course_id' => $this->enrolled->id,
         ]);
     }
+
+    /** Clicking around a course writes "last opened" once per five minutes, not per click. */
+    public function test_the_visit_is_written_at_most_every_five_minutes(): void
+    {
+        $url = '/courses/'.$this->enrolled->slug;
+        $accessedAt = fn () => \DB::table('course_views')
+            ->where('user_id', $this->student->id)->value('accessed_at');
+
+        $this->travelTo(now()->startOfMinute());
+        $this->actingAs($this->student)->get($url)->assertOk();
+        $first = $accessedAt();
+
+        $this->travel(2)->minutes();
+        $this->actingAs($this->student)->get($url)->assertOk();
+        $this->assertSame($first, $accessedAt(), 'A second click inside five minutes wrote again.');
+
+        $this->travel(4)->minutes();
+        $this->actingAs($this->student)->get($url)->assertOk();
+        $this->assertNotSame($first, $accessedAt());
+    }
 }

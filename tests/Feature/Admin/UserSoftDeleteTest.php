@@ -11,8 +11,10 @@ use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
- * Users are soft deleted: the row survives so enrollments, submissions and
- * audit history stay intact and the account can be restored. The two things
+ * Staff are soft deleted: the row survives so what they created stays
+ * intact and the account can be restored. (Students are deleted for good —
+ * see StudentHardDeleteTest — but soft-deleted students from before that
+ * still exist until purged, so the rules below apply to them too.) The two things
  * that must hold for that to be safe are pinned here — a deleted user cannot
  * authenticate, and username generation looks through trashed rows so it
  * never hands back a name the unique index still considers taken.
@@ -43,19 +45,27 @@ class UserSoftDeleteTest extends TestCase
         return $student;
     }
 
-    public function test_bulk_delete_soft_deletes_and_keeps_the_row(): void
+    private function makeTeacher(): User
     {
-        $student = $this->makeStudent();
+        $teacher = User::factory()->create(['is_active' => true]);
+        $teacher->assignRole('teacher');
+
+        return $teacher;
+    }
+
+    public function test_bulk_delete_soft_deletes_staff_and_keeps_the_row(): void
+    {
+        $teacher = $this->makeTeacher();
 
         $this->actingAs($this->admin)
-            ->post('/users/bulk-destroy', ['ids' => [$student->id]])
+            ->post('/users/bulk-destroy', ['ids' => [$teacher->id]])
             ->assertRedirect();
 
         // Invisible to normal queries...
-        $this->assertNull(User::find($student->id));
+        $this->assertNull(User::find($teacher->id));
         // ...but still there, and restorable.
-        $this->assertNotNull(User::withTrashed()->find($student->id));
-        $this->assertNotNull(User::withTrashed()->find($student->id)->deleted_at);
+        $this->assertNotNull(User::withTrashed()->find($teacher->id));
+        $this->assertNotNull(User::withTrashed()->find($teacher->id)->deleted_at);
     }
 
     /**
@@ -165,24 +175,24 @@ class UserSoftDeleteTest extends TestCase
         }
     }
 
-    public function test_soft_deleted_user_keeps_their_enrollment_and_history(): void
+    public function test_soft_deleted_staff_keep_their_course_rows(): void
     {
         $course = Course::factory()->create();
-        $student = $this->makeStudent();
+        $teacher = $this->makeTeacher();
 
         Enrollment::create([
             'course_id' => $course->id,
-            'user_id' => $student->id,
-            'role_on_course' => Enrollment::ROLE_STUDENT,
+            'user_id' => $teacher->id,
+            'role_on_course' => Enrollment::ROLE_TEACHER,
             'is_active' => true,
             'enrolled_at' => now(),
         ]);
 
         $this->actingAs($this->admin)
-            ->post('/users/bulk-destroy', ['ids' => [$student->id]]);
+            ->post('/users/bulk-destroy', ['ids' => [$teacher->id]]);
 
         // The whole point of soft delete — nothing cascaded away.
-        $this->assertDatabaseHas('enrollments', ['user_id' => $student->id]);
+        $this->assertDatabaseHas('enrollments', ['user_id' => $teacher->id]);
     }
 
     public function test_restoring_a_user_brings_them_fully_back(): void

@@ -18,6 +18,14 @@ class Kernel extends ConsoleKernel
         // SweepOrphanedSubmissionFiles. Needs a cron entry for schedule:run.
         $schedule->command('submissions:sweep-orphans')->dailyAt('03:30');
 
+        // Import credential sheets and the passwords in import results are
+        // for the day of the import, not for keeping. See the command.
+        $schedule->command('imports:prune-credentials')->dailyAt('03:45');
+
+        // Homepage pictures and import spreadsheets stored but never saved
+        // or finished. See the command.
+        $schedule->command('uploads:sweep-leftovers')->dailyAt('03:50');
+
         // Database + local uploads to R2. Off this machine on purpose: a
         // backup on the droplet dies with the droplet, which is the failure
         // it is supposed to survive.

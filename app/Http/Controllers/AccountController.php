@@ -22,12 +22,13 @@ class AccountController extends Controller
             abort(403, 'Password changes are disabled for students.');
         }
 
-        // Self-service password change. Also update plain_password for
-        // student users so the admin always has the current value on hand
-        // (avoids a reset cycle when a student forgets it).
+        // Self-service password change. The stored copy of the issued
+        // password is cleared, not replaced: a password the student chose
+        // themselves may be one they use elsewhere, and staff must not be
+        // able to read it. An admin can still set a new one if it's forgotten.
         $user->forceFill([
             'password' => $request->input('password'),
-            'plain_password' => $user->hasRole('student') ? $request->input('password') : null,
+            'plain_password' => null,
         ])->save();
 
         return redirect()->route('account.show')->with('status', 'Password updated.');

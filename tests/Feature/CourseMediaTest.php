@@ -557,14 +557,61 @@ class CourseMediaTest extends TestCase
     public function test_register_video_deletes_an_object_that_is_not_really_video(): void
     {
         $name = 'cccc1111-2222-3333-4444-555566667777.mp4';
-        $this->putMedia($name);   // plain text, not video
+        $key = CourseMedia::incomingFolder($this->course->id).'/'.$name;
+        Storage::disk(CourseMedia::disk())->put($key, 'plain text, not video');
 
         $this->actingAs($this->teacher)
             ->postJson(route('course-media.register-video', $this->course), ['name' => $name])
             ->assertStatus(422);
 
+        Storage::disk(CourseMedia::disk())->assertMissing($key);
+    }
+
+    /** A real (if tiny) MP4 header: enough for finfo to call it video/mp4. */
+    private function mp4Bytes(): string
+    {
+        return hex2bin('0000001c6674797069736f6d0000020069736f6d69736f326d703431').str_repeat('0', 64);
+    }
+
+    public function test_register_video_moves_the_upload_to_a_name_the_browser_never_had(): void
+    {
+        $name = 'eeee1111-2222-3333-4444-555566667777.mp4';
+        $incoming = CourseMedia::incomingFolder($this->course->id).'/'.$name;
+        Storage::disk(CourseMedia::disk())->put($incoming, $this->mp4Bytes());
+
+        $url = $this->actingAs($this->teacher)
+            ->postJson(route('course-media.register-video', $this->course), ['name' => $name])
+            ->assertOk()
+            ->json('url');
+
+        $final = basename($url);
+        $this->assertNotSame($name, $final);
+        $this->assertStringEndsWith('.mp4', $final);
+        Storage::disk(CourseMedia::disk())->assertMissing($incoming);
+        Storage::disk(CourseMedia::disk())->assertExists(CourseMedia::materialsFolder($this->course->id).'/'.$final);
+    }
+
+    public function test_register_video_cannot_reach_a_file_a_lesson_already_uses(): void
+    {
+        // The name of an embedded image (or a material PDF) in the served
+        // folder. It used to be "rejected as not video" and deleted.
+        $name = $this->putMedia('ffff1111-2222-3333-4444-555566667777.webp');
+
+        $this->actingAs($this->teacher)
+            ->postJson(route('course-media.register-video', $this->course), ['name' => $name])
+            ->assertNotFound();
+
         Storage::disk(CourseMedia::disk())
-            ->assertMissing(CourseMedia::folder($this->course->id).'/'.$name);
+            ->assertExists(CourseMedia::materialsFolder($this->course->id).'/'.$name);
+    }
+
+    public function test_a_material_pdf_is_not_served_through_the_media_route(): void
+    {
+        $name = $this->putMedia('aaaa9999-2222-3333-4444-555566667777.pdf');
+
+        $this->actingAs($this->student)
+            ->get(route('course-media.show', ['course' => $this->course->id, 'folder' => 'materials', 'file' => $name]))
+            ->assertNotFound();
     }
 
     public function test_register_video_404s_when_nothing_was_uploaded(): void

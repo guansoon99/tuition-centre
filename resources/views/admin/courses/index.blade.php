@@ -152,7 +152,7 @@
                                     @can('courses.activate')
                                         @if ($c->is_active)
                                             <form method="POST" action="{{ route('courses.destroy', $c) }}"
-                                                  onsubmit="return confirm('Deactivate {{ $c->code }}?');">
+                                                  onsubmit="return confirm(@js('Deactivate '.$c->code.'?'));">
                                                 @csrf @method('DELETE')
                                                 <button type="submit"
                                                         class="min-w-[88px] rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-red-700">

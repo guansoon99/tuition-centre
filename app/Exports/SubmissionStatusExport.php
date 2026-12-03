@@ -2,11 +2,13 @@
 
 namespace App\Exports;
 
+use App\Exports\Concerns\WritesFormulasAsText;
 use App\Models\Material;
 use App\Models\Submission;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithColumnFormatting;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
@@ -23,8 +25,10 @@ use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
  * that as not submitted — an export that disagreed with the page it sits on
  * would be worse than no export at all.
  */
-class SubmissionStatusExport implements FromCollection, ShouldAutoSize, WithColumnFormatting, WithHeadings, WithMapping
+class SubmissionStatusExport implements FromCollection, ShouldAutoSize, WithColumnFormatting, WithCustomValueBinder, WithHeadings, WithMapping
 {
+    use WritesFormulasAsText;
+
     public const SUBMITTED = 'Submitted';
 
     public const NOT_SUBMITTED = 'Not submitted';

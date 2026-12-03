@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
  */
 class HtmlSanitizerVideoTest extends TestCase
 {
-    private const SRC = 'https://example.test/courses/1/media/materials/a1b2.mp4';
+    private const SRC = '/courses/1/media/materials/a1b2.mp4';
 
     public function test_a_video_with_a_source_survives_the_save(): void
     {

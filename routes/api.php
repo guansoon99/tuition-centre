@@ -15,3 +15,11 @@
 | served under the /api prefix with the `api` middleware group.
 |
 */
+
+use App\Http\Controllers\CspReportController;
+use Illuminate\Support\Facades\Route;
+
+// Browsers post Content-Security-Policy violations here (report-uri in
+// SecurityHeaders). No session or CSRF in this group, which is what a
+// browser-sent report needs.
+Route::post('/csp-report', CspReportController::class)->name('csp-report');

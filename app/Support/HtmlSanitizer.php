@@ -94,6 +94,6 @@ class HtmlSanitizer
             $purifier = new HTMLPurifier($config);
         }
 
-        return $purifier->purify($html);
+        return CourseMedia::relativeUrls($purifier->purify($html));
     }
 }

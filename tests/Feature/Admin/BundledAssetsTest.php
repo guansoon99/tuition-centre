@@ -61,19 +61,35 @@ class BundledAssetsTest extends TestCase
             'These views still load from a CDN: '.implode(', ', $offenders));
     }
 
-    public function test_the_course_editor_bundles_quill_and_tom_select(): void
+    /**
+     * Each tab of the course editor loads only the libraries it uses: date
+     * pickers on Teachers, Students and Materials, the searchable dropdown
+     * on Teachers and Students, the editor and drag-to-reorder on Materials.
+     */
+    public function test_each_course_editor_tab_bundles_only_what_it_uses(): void
     {
         $course = Course::factory()->create(['is_active' => true]);
+        $admin = $this->admin();
 
-        $html = $this->actingAs($this->admin())
-            ->get(route('courses.edit', $course))
-            ->assertOk()
-            ->getContent();
+        $expected = [
+            'details' => [],
+            'teachers' => ['flatpickr', 'tom-select'],
+            'students' => ['flatpickr', 'tom-select'],
+            'materials' => ['flatpickr', 'quill', 'sortable'],
+        ];
 
-        $this->assertStringContainsString('/build/assets/quill', $html);
-        $this->assertStringContainsString('/build/assets/tom-select', $html);
-        $this->assertStringContainsString('/build/assets/sortable', $html);
-        $this->assertStringContainsString('/build/assets/flatpickr', $html);
+        foreach ($expected as $tab => $libraries) {
+            $html = $this->actingAs($admin)
+                ->get(route('courses.edit', [$course, 'tab' => $tab]))
+                ->assertOk()
+                ->getContent();
+
+            foreach (['flatpickr', 'tom-select', 'quill', 'sortable'] as $library) {
+                $loaded = str_contains($html, '/build/assets/'.$library);
+                $this->assertSame(in_array($library, $libraries, true), $loaded,
+                    "{$tab} tab: {$library} should ".(in_array($library, $libraries, true) ? '' : 'not ').'load.');
+            }
+        }
     }
 
     /**
@@ -89,7 +105,7 @@ class BundledAssetsTest extends TestCase
         $course = Course::factory()->create(['is_active' => true]);
 
         $html = $this->actingAs($this->admin())
-            ->get(route('courses.edit', $course))
+            ->get(route('courses.edit', [$course, 'tab' => 'materials']))
             ->assertOk()
             ->getContent();
 
@@ -108,7 +124,7 @@ class BundledAssetsTest extends TestCase
         $course = Course::factory()->create(['is_active' => true]);
 
         $html = $this->actingAs($this->admin())
-            ->get(route('courses.edit', $course))
+            ->get(route('courses.edit', [$course, 'tab' => 'students']))
             ->assertOk()
             ->getContent();
 

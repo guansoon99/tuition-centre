@@ -34,6 +34,13 @@ class CourseMedia extends PrivateImage
         return "course-media/{$courseId}";
     }
 
+    /**
+     * Banners are only ever shown on course cards, about 300px wide. 800px
+     * stays sharp on a phone's double-density screen at a fraction of the
+     * 1600px every other picture is allowed.
+     */
+    public const BANNER_MAX_WIDTH = 800;
+
     /** The course banner. One file, replaced in place. */
     public static function bannerFolder(int $courseId): string
     {
@@ -52,6 +59,16 @@ class CourseMedia extends PrivateImage
     public static function materialsFolder(int $courseId): string
     {
         return static::folder($courseId).'/materials';
+    }
+
+    /**
+     * Where a direct video upload lands before it is checked. Not served,
+     * and only files here can be registered, so registering can't be
+     * pointed at (and delete) a file a lesson already uses.
+     */
+    public static function incomingFolder(int $courseId): string
+    {
+        return static::folder($courseId).'/incoming';
     }
 
     /**
@@ -85,6 +102,37 @@ class CourseMedia extends PrivateImage
 
     /** Subfolders reachable through CourseMediaController. */
     public const SERVED_FOLDERS = ['banners', 'materials'];
+
+    /**
+     * Turn links to this site's own course media into plain paths.
+     *
+     * Images went into bodies with the full address of wherever the teacher
+     * happened to be: the server's IP before the domain, osterqin.com without
+     * the www. The IP is now closed to everything but Cloudflare, so those
+     * images hang until the browser gives up. A path works on any address.
+     */
+    public static function relativeUrls(?string $html): ?string
+    {
+        if (! $html || ! str_contains($html, '/media/')) {
+            return $html;
+        }
+
+        return preg_replace(
+            '#(\s(?:src|href|poster)\s*=\s*["\'])https?://[^/"\'\s]+(/courses/\d+/media/)#i',
+            '$1$2',
+            $html,
+        );
+    }
+
+    /** Add loading="lazy" decoding="async" to every <img> that doesn't say otherwise. */
+    public static function lazyImages(?string $html): ?string
+    {
+        if (! $html || stripos($html, '<img') === false) {
+            return $html;
+        }
+
+        return preg_replace('/<img(?=[\s\/>])(?![^>]*\sloading\s*=)/i', '<img loading="lazy" decoding="async"', $html);
+    }
 
     /**
      * Filenames of course media embedded in a rich-text body.

@@ -4,22 +4,22 @@ namespace App\Http\Controllers\Teacher;
 
 use App\Exports\SubmissionStatusExport;
 use App\Http\Controllers\Controller;
+use App\Jobs\BuildSubmissionZip;
 use App\Models\Course;
 use App\Models\Material;
 use App\Models\Submission;
 use App\Support\PrivateFile;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use RuntimeException;
-use ZipStream\CompressionMethod;
-use ZipStream\OperationMode;
-use ZipStream\ZipStream;
 
 class SubmissionController extends Controller
 {
@@ -91,16 +91,24 @@ class SubmissionController extends Controller
     }
 
     /**
-     * Bundle every submission file for this assignment into a single ZIP,
-     * one folder per student (folder name = slugified student name, e.g.
-     * "alex_lee/"). Streams the ZIP straight to the response.
+     * Every submitted file for this assignment as one ZIP, a folder per
+     * student (zipEntries() decides the layout).
      *
-     * Each file is written into the archive one at a time, straight from
-     * storage to the response, so a class of 30 × 10MB never blows the
-     * request's memory limit — see the note in the method. zipEntries()
-     * decides the layout; the streamed callback only moves bytes.
+     * Built in the background (BuildSubmissionZip) and kept in storage under
+     * a name taken from exactly which files go in, so:
+     *   - the first click queues the build and shows a page that waits for
+     *     it, then starts the download itself;
+     *   - later clicks, while nobody has submitted anything new, get the
+     *     same ZIP straight away;
+     *   - a new or changed submission changes the name, so a stale ZIP is
+     *     never handed out.
+     * The download itself goes browser-to-R2; no PHP worker is held for it.
+     * Kept ZIPs are removed after a day (uploads:sweep-leftovers).
+     *
+     * Asked with Accept: application/json (the waiting page), it only
+     * answers whether the ZIP is ready.
      */
-    public function downloadAll(Request $request, Material $material): StreamedResponse|RedirectResponse
+    public function downloadAll(Request $request, Material $material): Response|RedirectResponse|StreamedResponse|View|JsonResponse
     {
         $this->assertMayDownload($request, $material);
 
@@ -111,77 +119,51 @@ class SubmissionController extends Controller
             ->values();
 
         if ($submissions->isEmpty()) {
-            return back()->withErrors(['zip' => 'No submissions to download yet.']);
+            return $request->expectsJson()
+                ? response()->json(['ready' => false, 'failed' => true])
+                : back()->withErrors(['zip' => 'No submissions to download yet.']);
         }
 
-        // Which stored file lands at which path inside the ZIP, and how big
-        // each is. Worked out here, before a byte is sent: a folder per
-        // student, uploads de-duplicated within it.
         $entries = $this->zipEntries($submissions);
-        $filename = $this->downloadName($material, 'zip');
+        $zipPath = self::zipFolder($material->id).'/'.sha1(json_encode($entries)).'.zip';
+        $statusKey = BuildSubmissionZip::statusKey($zipPath);
+        $disk = Storage::disk(PrivateFile::disk());
 
-        // Streamed, not built-then-sent. The archive is written straight to
-        // the response one file at a time and stored (not compressed --
-        // submissions are already-compressed PDFs, images and video), so no
-        // file is ever held whole in memory and the download starts at once,
-        // whatever the class size. The old build-first path buffered every
-        // file and met PHP's memory limit, and would meet Cloudflare's
-        // 100-second one once the domain is live.
-        //
-        // Planned first, streamed second. With every entry stored and its
-        // size known, the archive's length is exact arithmetic, and ZipStream
-        // works it out in simulation without reading a byte. Announcing that
-        // length is what turns the browser's "12 MB so far" into "12 of 200
-        // MB, 6%, two minutes left".
-        $zip = new ZipStream(
-            operationMode: OperationMode::SIMULATE_LAX,
-            sendHttpHeaders: false,
-            defaultCompressionMethod: CompressionMethod::STORE,
-            defaultEnableZeroHeader: true, // no seeking back -- this output is not seekable
-            flushOutput: true,             // push each file out as it is written
-        );
-
-        $opened = [];
-        foreach ($entries as [$entryName, $storedPath, $size]) {
-            $zip->addFileFromCallback(
-                $entryName,
-                function () use ($storedPath, &$opened) {
-                    $stream = PrivateFile::readStream($storedPath);
-                    if ($stream === null) {
-                        // Planned a moment ago, unreadable now. A download that
-                        // fails beats one that quietly holds the wrong bytes.
-                        throw new RuntimeException("Submission file {$storedPath} is no longer readable.");
-                    }
-
-                    return $opened[] = $stream;
-                },
-                exactSize: $size,
-            );
+        if (! $disk->exists($zipPath) && Cache::get($statusKey) !== 'failed'
+            && Cache::add($statusKey, 'building', now()->addHour())) {
+            // Only the first click queues it. With the sync queue (tests,
+            // local) it is built right here, and the check below finds it.
+            BuildSubmissionZip::dispatch($zipPath, $entries);
         }
 
-        // The simulated length; the object is now armed to run for real.
-        $total = $zip->finish();
+        $ready = $disk->exists($zipPath);
+        $failed = ! $ready && Cache::get($statusKey) === 'failed';
 
-        $response = new StreamedResponse(function () use ($zip, &$opened) {
-            try {
-                $zip->executeSimulation();
-            } finally {
-                foreach ($opened as $stream) {
-                    if (is_resource($stream)) {
-                        fclose($stream);
-                    }
-                }
-            }
-        });
+        if ($request->expectsJson()) {
+            return response()->json(['ready' => $ready, 'failed' => $failed]);
+        }
 
-        $response->headers->set('Content-Type', 'application/zip');
-        $response->headers->set('Content-Disposition', PrivateFile::dispositionHeader('attachment', $filename));
-        $response->headers->set('Content-Length', (string) $total);
-        // Tell nginx not to buffer the whole archive before sending it on --
-        // that would undo the streaming and reintroduce the memory cost.
-        $response->headers->set('X-Accel-Buffering', 'no');
+        if ($ready) {
+            return PrivateFile::download($zipPath, $this->downloadName($material, 'zip'), 'application/zip');
+        }
 
-        return $response;
+        if ($failed) {
+            // Let the next click try again.
+            Cache::forget($statusKey);
+        }
+
+        return view('teacher.materials.zip-preparing', [
+            'material' => $material,
+            'failed' => $failed,
+            'fileCount' => count($entries),
+            'totalBytes' => array_sum(array_column($entries, 2)),
+        ]);
+    }
+
+    /** Where an assignment's built ZIPs are kept. */
+    public static function zipFolder(int $materialId): string
+    {
+        return 'submission-zips/'.$materialId;
     }
 
     /**

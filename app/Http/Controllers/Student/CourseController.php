@@ -39,40 +39,48 @@ class CourseController extends Controller
         // whether or not anything was due, which for most courses is never.
         $course->releaseDueSections();
 
-        if ($user->hasRole('student')) {
-            $user->enrollments()
-                ->where('course_id', $course->id)
-                ->update(['last_accessed_at' => now()]);
+        // "Last opened" is recorded at most once every five minutes per
+        // person and course. It drives the Recently Accessed strip and the
+        // enrolment's last_accessed_at, neither of which needs the second:
+        // a student clicking between lessons used to cost three writes and
+        // two cache clears per click. Cache::add only succeeds when the key
+        // is absent, so the first visit in the window does the writes.
+        if (Cache::add('course-opened:'.$user->id.':'.$course->id, true, now()->addMinutes(5))) {
+            if ($user->hasRole('student')) {
+                $user->enrollments()
+                    ->where('course_id', $course->id)
+                    ->update(['last_accessed_at' => now()]);
+            }
+
+            if ($user->teaches($course)) {
+                // Teachers now live in the same enrollments table (role='teacher').
+                // updateExistingPivot respects the wherePivot('role_on_course','teacher')
+                // constraint we set on Course::teachers(), so this only touches the
+                // teacher row even if the user also has a student row for this course.
+                $course->teachers()
+                    ->updateExistingPivot($user->id, ['last_accessed_at' => now()]);
+            }
+
+            // Universal "I opened this course" record — works for admins too
+            // (who have no enrollments row of either role) and is the single
+            // source for the Home page's Recently Accessed strip.
+            \DB::table('course_views')->upsert(
+                [[
+                    'user_id' => $user->id,
+                    'course_id' => $course->id,
+                    'accessed_at' => now(),
+                    'updated_at' => now(),
+                    'created_at' => now(),
+                ]],
+                ['user_id', 'course_id'],
+                ['accessed_at', 'updated_at']
+            );
+
+            // Recently-accessed widgets read from cache; bust both so this
+            // visit shows up immediately on the next render.
+            Cache::forget(CacheKeys::userRecent($user->id));
+            Cache::forget(CacheKeys::userEnrolled($user->id));
         }
-
-        if ($user->teaches($course)) {
-            // Teachers now live in the same enrollments table (role='teacher').
-            // updateExistingPivot respects the wherePivot('role_on_course','teacher')
-            // constraint we set on Course::teachers(), so this only touches the
-            // teacher row even if the user also has a student row for this course.
-            $course->teachers()
-                ->updateExistingPivot($user->id, ['last_accessed_at' => now()]);
-        }
-
-        // Universal "I opened this course" record — works for admins too
-        // (who have no enrollments row of either role) and is the single
-        // source for the Home page's Recently Accessed strip.
-        \DB::table('course_views')->upsert(
-            [[
-                'user_id' => $user->id,
-                'course_id' => $course->id,
-                'accessed_at' => now(),
-                'updated_at' => now(),
-                'created_at' => now(),
-            ]],
-            ['user_id', 'course_id'],
-            ['accessed_at', 'updated_at']
-        );
-
-        // Recently-accessed widgets read from cache; bust both so this
-        // visit shows up immediately on the next render.
-        Cache::forget(CacheKeys::userRecent($user->id));
-        Cache::forget(CacheKeys::userEnrolled($user->id));
 
         // Per-user section fold state, persisted across devices. A stored row
         // is the user's own decision and always wins; without one the section

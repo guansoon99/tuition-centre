@@ -72,6 +72,7 @@ class CourseController extends Controller
                 'banner_image' => CourseMedia::store(
                     $request->file('banner_image'),
                     CourseMedia::bannerFolder($course->id),
+                    CourseMedia::BANNER_MAX_WIDTH,
                 ),
             ]);
         }
@@ -87,10 +88,7 @@ class CourseController extends Controller
         // can open the edit page for any course, active or not. Teachers
         // without courses.view can only open ACTIVE courses they teach.
         $user = $request->user();
-        if (! $user->hasRole('admin') && ! $user->can('courses.view')) {
-            abort_unless($user->teaches($course), 403, Course::NOT_A_TEACHER_MESSAGE);
-            abort_unless($course->is_active, 403);
-        }
+        $this->authorizeCourseScope($request, $course);
 
         // One tab per request. The page used to render all four and switch
         // them client-side, which meant every load carried every tab: 150
@@ -139,10 +137,13 @@ class CourseController extends Controller
         }
 
         if ($activeTab === 'students') {
-            $course->load('students');
+            // Already-enrolled students are left out with a subquery rather
+            // than by loading every one of them just to collect their ids;
+            // the table below loads them once, through $enrollments.
+            // enrollments() is the student rows only.
             $studentCandidates = \App\Models\User::role('student')
                 ->where('is_active', true)
-                ->whereNotIn('id', $course->students->pluck('id'))
+                ->whereNotIn('id', $course->enrollments()->select('user_id'))
                 ->orderBy('username')
                 ->limit(200)
                 ->get(['id', 'username', 'name']);
@@ -189,6 +190,8 @@ class CourseController extends Controller
 
     public function update(CourseRequest $request, Course $course): RedirectResponse
     {
+        $this->authorizeCourseScope($request, $course);
+
         $data = $request->validated();
 
         // Old banner deleted only after the row is saved — see the note in
@@ -201,15 +204,27 @@ class CourseController extends Controller
             $data['banner_image'] = CourseMedia::store(
                 $request->file('banner_image'),
                 CourseMedia::bannerFolder($course->id),
+                CourseMedia::BANNER_MAX_WIDTH,
             );
         } else {
             unset($data['banner_image']);
         }
 
-        $data['is_active'] = $request->boolean('is_active');
+        // Switching a course on or off is its own permission. Without it the
+        // field is ignored, so a form without the box can't deactivate a
+        // course by leaving it out.
+        if ($request->user()->can('courses.activate')) {
+            $data['is_active'] = $request->boolean('is_active');
+        } else {
+            unset($data['is_active']);
+        }
         $data['slug'] = Str::slug($data['code']);
 
         $course->update($data);
+
+        if ($course->wasChanged('is_active')) {
+            $this->bustCourseCaches($course);
+        }
 
         CourseMedia::forget($replaced);
 
@@ -218,8 +233,10 @@ class CourseController extends Controller
             ->with('status', 'Course updated.');
     }
 
-    public function destroy(Course $course): RedirectResponse
+    public function destroy(Request $request, Course $course): RedirectResponse
     {
+        $this->authorizeCourseScope($request, $course);
+
         $course->update(['is_active' => false]);
         $this->bustCourseCaches($course);
 
@@ -333,14 +350,38 @@ class CourseController extends Controller
         return redirect()->back(fallback: route('courses.index'));
     }
 
-    public function activate(Course $course): RedirectResponse
+    public function activate(Request $request, Course $course): RedirectResponse
     {
+        // An inactive course is the whole point here, so only the teaching
+        // check applies, not the active one.
+        $this->authorizeCourseScope($request, $course, mustBeActive: false);
+
         $course->update(['is_active' => true]);
         $this->bustCourseCaches($course);
 
         return redirect()
             ->route('courses.index')
             ->with('status', "Course {$course->code} activated.");
+    }
+
+    /**
+     * Which courses a user may manage at all. Admins and course managers
+     * (courses.view) reach every course; anyone else only ACTIVE courses
+     * they teach. The route permission says what they may do; this says to
+     * which course, so a teacher allowed to edit course details can't edit
+     * someone else's course by changing the slug in the URL.
+     */
+    private function authorizeCourseScope(Request $request, Course $course, bool $mustBeActive = true): void
+    {
+        $user = $request->user();
+        if ($user->hasRole('admin') || $user->can('courses.view')) {
+            return;
+        }
+
+        abort_unless($user->teaches($course), 403, Course::NOT_A_TEACHER_MESSAGE);
+        if ($mustBeActive) {
+            abort_unless($course->is_active, 403);
+        }
     }
 
     private function bustCourseCaches(Course $course): void

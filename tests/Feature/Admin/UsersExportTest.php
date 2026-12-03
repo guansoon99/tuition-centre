@@ -111,7 +111,7 @@ class UsersExportTest extends TestCase
 
         $this->assertSame('012-3456789', $row[$this->columnIndex('Phone')]);
         $this->assertSame('neighbour@example.test', $row[$this->columnIndex('Email')]);
-        $this->assertSame('IC-777', $row[$this->columnIndex('IC Number')]);
+        $this->assertSame('IC777', $row[$this->columnIndex('IC Number')]);
     }
 
     // ---- What must not leak -------------------------------------------------

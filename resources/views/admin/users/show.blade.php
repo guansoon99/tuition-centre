@@ -88,7 +88,7 @@
                     @if ($user->id !== auth()->id())
                         @if ($user->is_active)
                             <form method="POST" action="{{ route('users.destroy', $user) }}"
-                                  onsubmit="return confirm('Deactivate {{ $user->username }}? They won\'t be able to log in.');">
+                                  onsubmit="return confirm(@js('Deactivate '.$user->username.'? They won\'t be able to log in.'));">
                                 @csrf @method('DELETE')
                                 <button type="submit"
                                         class="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-red-700">

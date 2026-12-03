@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Material;
+use App\Support\PrivateFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 
@@ -28,10 +29,13 @@ class SignedUrlService
         $storage = Storage::disk($disk);
 
         if (in_array($disk, ['r2', 's3'], true)) {
-            // R2/S3 lets the caller override Content-Disposition on a signed URL.
-            $headers = ['ResponseContentDisposition' => $disposition === 'attachment'
-                ? 'attachment; filename="'.$material->title.'.pdf"'
-                : 'inline; filename="'.$material->title.'.pdf"'];
+            // R2/S3 lets the caller override Content-Disposition on a signed
+            // URL. Built properly: titles are often Chinese or contain quotes,
+            // which a hand-made filename="..." can't carry.
+            $headers = ['ResponseContentDisposition' => PrivateFile::dispositionHeader(
+                $disposition === 'attachment' ? 'attachment' : 'inline',
+                ($material->title ?: 'material').'.pdf',
+            )];
 
             return $storage->temporaryUrl(
                 $material->file_path,

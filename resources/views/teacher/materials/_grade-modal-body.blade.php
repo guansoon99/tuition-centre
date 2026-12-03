@@ -93,7 +93,7 @@
                                                  chain. --}}
                                             <form method="POST"
                                                   action="{{ route('feedback-files.destroy', $feedbackFile) }}"
-                                                  @submit.prevent="confirm('Remove {{ addslashes($feedbackFile->original_name) }}?') && submitInPlace($event.target)">
+                                                  @submit.prevent="confirm(@js('Remove '.$feedbackFile->original_name.'?')) && submitInPlace($event.target)">
                                                 @csrf @method('DELETE')
                                                 <button type="submit" class="text-sm text-red-600 hover:underline">
                                                     Remove

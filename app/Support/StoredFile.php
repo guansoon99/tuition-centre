@@ -48,11 +48,14 @@ abstract class StoredFile
 
     /**
      * Store an uploaded file under $folder. Returns the stored path.
+     *
+     * $maxWidth narrows the image cap for a picture that is only ever shown
+     * small (the course banner); it never widens it.
      */
-    public static function store(UploadedFile $file, string $folder): string
+    public static function store(UploadedFile $file, string $folder, ?int $maxWidth = null): string
     {
         if (static::$compressImages && static::shouldCompress($file)) {
-            return static::storeCompressedImage($file, $folder);
+            return static::storeCompressedImage($file, $folder, min($maxWidth ?? static::IMAGE_MAX_WIDTH, static::IMAGE_MAX_WIDTH));
         }
 
         return $file->store($folder, static::disk());
@@ -112,15 +115,15 @@ abstract class StoredFile
      * Falls back to storing the raw upload untouched if Intervention throws
      * — better a large file than a broken upload.
      */
-    protected static function storeCompressedImage(UploadedFile $file, string $folder): string
+    protected static function storeCompressedImage(UploadedFile $file, string $folder, int $maxWidth = self::IMAGE_MAX_WIDTH): string
     {
         try {
             $manager = ImageManager::gd();
             $image = $manager->read($file->getRealPath());
 
             // scaleDown only shrinks, never upscales — safe for small images.
-            if ($image->width() > static::IMAGE_MAX_WIDTH) {
-                $image->scaleDown(width: static::IMAGE_MAX_WIDTH);
+            if ($image->width() > $maxWidth) {
+                $image->scaleDown(width: $maxWidth);
             }
 
             $encoded = $image->encode(new WebpEncoder(quality: static::WEBP_QUALITY));

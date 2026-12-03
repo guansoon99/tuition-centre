@@ -3,7 +3,9 @@
 namespace App\Console\Commands;
 
 use App\Support\PrivateFile;
+use App\Support\PublicFile;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Process\Process;
 
@@ -16,23 +18,31 @@ use Symfony\Component\Process\Process;
  * ones: disk failure, the droplet being destroyed, a compromise that wipes
  * local files too. Those are the cases backups exist for.
  *
- * So the dump goes to R2, which is already configured, already private, and
- * costs fractions of a cent for a fortnight.
+ * Where it goes:
  *
- * Only the database is dumped. Every uploaded file — submissions, material
- * PDFs, lesson media, and now branding too — already lives in R2, so copying
- * them into R2 again would buy nothing. The database is the one thing that
- * exists solely on this machine.
+ *   - The `backup` disk, when BACKUP_R2_BUCKET is set: a bucket of its own
+ *     with its own access key. The database dump goes under backups/, and
+ *     every uploaded file (submissions, material PDFs, lesson media,
+ *     banners) is copied under files/<disk>/. Uploads live only in R2, so
+ *     without that copy a leaked site key or a bad delete would take them
+ *     with nothing to restore from. Copies are incremental (only files not
+ *     already there) and never deleted, so a file removed from the site can
+ *     still be recovered.
+ *
+ *   - Otherwise, as before: the backups/ folder of the private bucket, the
+ *     database only.
  */
 class BackupToR2 extends Command
 {
     protected $signature = 'backup:run
-                            {--keep=14 : Delete backups older than this many days}
+                            {--keep=14 : Delete database backups older than this many days}
                             {--dry-run : Report what would happen, upload nothing}';
 
-    protected $description = 'Back up the database to R2';
+    protected $description = 'Back up the database, and uploaded files when a backup bucket is set, to R2';
 
     private const PREFIX = 'backups';
+
+    private const FILES_PREFIX = 'files';
 
     public function handle(): int
     {
@@ -41,6 +51,13 @@ class BackupToR2 extends Command
             $this->line('Set FILESYSTEM_DISK=r2. Refusing rather than writing a backup to the same disk.');
 
             return self::FAILURE;
+        }
+
+        $separate = self::hasBackupBucket();
+        $target = $separate ? 'backup' : PrivateFile::disk();
+
+        if (! $separate) {
+            $this->warn('No BACKUP_R2_BUCKET set: database only, into the site\'s own bucket.');
         }
 
         $dryRun = (bool) $this->option('dry-run');
@@ -71,7 +88,7 @@ class BackupToR2 extends Command
                 // Streamed, so a large dump is not held in memory.
                 $handle = fopen($file, 'rb');
                 try {
-                    Storage::disk(PrivateFile::disk())->put($key, $handle);
+                    Storage::disk($target)->put($key, $handle);
                 } finally {
                     fclose($handle);
                 }
@@ -85,11 +102,96 @@ class BackupToR2 extends Command
             }
         }
 
-        $this->prune((int) $this->option('keep'), $dryRun);
+        if ($separate) {
+            foreach ($this->fileSources() as $source) {
+                $this->copyFiles($source, Storage::disk('backup'), $dryRun);
+            }
+        }
+
+        $this->prune(Storage::disk($target), (int) $this->option('keep'), $dryRun);
+
+        // Dumps written to the old place before the backup bucket existed
+        // age out on the same schedule rather than staying for ever.
+        if ($separate) {
+            $this->prune(Storage::disk(PrivateFile::disk()), (int) $this->option('keep'), $dryRun);
+        }
 
         $this->info($dryRun ? 'Dry run complete.' : 'Backup complete.');
 
         return self::SUCCESS;
+    }
+
+    public static function hasBackupBucket(): bool
+    {
+        return filled(config('filesystems.disks.backup.bucket'))
+            && filled(config('filesystems.disks.backup.key'));
+    }
+
+    /** The disks uploads live on, each once. */
+    private function fileSources(): array
+    {
+        $disks = [PrivateFile::disk()];
+        $public = PublicFile::disk();
+
+        if ($public !== PrivateFile::disk() && config("filesystems.disks.{$public}.driver") === 's3') {
+            $disks[] = $public;
+        }
+
+        return $disks;
+    }
+
+    /**
+     * Copy every file on $source not yet in the backup, under files/<source>/.
+     * The source's own backups/ folder (old dumps) is not copied.
+     */
+    private function copyFiles(string $source, Filesystem $backup, bool $dryRun): void
+    {
+        $from = Storage::disk($source);
+        $prefix = self::FILES_PREFIX.'/'.$source.'/';
+
+        // One listing of what is already there, rather than a check per file.
+        $have = array_flip($backup->allFiles(rtrim($prefix, '/')));
+
+        $copied = 0;
+        $bytes = 0;
+
+        foreach ($from->allFiles() as $path) {
+            if (str_starts_with($path, self::PREFIX.'/') || isset($have[$prefix.$path])) {
+                continue;
+            }
+
+            $size = (int) $from->size($path);
+
+            if ($dryRun) {
+                $this->line("would copy  {$source}:{$path}");
+            } else {
+                $stream = $from->readStream($path);
+                if ($stream === null || $stream === false) {
+                    $this->warn("could not read  {$source}:{$path}");
+
+                    continue;
+                }
+
+                try {
+                    $backup->writeStream($prefix.$path, $stream);
+                } finally {
+                    if (is_resource($stream)) {
+                        fclose($stream);
+                    }
+                }
+            }
+
+            $copied++;
+            $bytes += $size;
+        }
+
+        $this->line(sprintf(
+            'files     %s: %d new file(s), %s MB %s',
+            $source,
+            $copied,
+            number_format($bytes / 1048576, 2),
+            $dryRun ? 'would be copied' : 'copied',
+        ));
     }
 
     /**
@@ -141,14 +243,14 @@ class BackupToR2 extends Command
     }
 
     /**
-     * Delete backups older than the retention window.
+     * Delete database backups older than the retention window.
      *
      * Without this they accumulate forever — the whole point of a nightly job
-     * is that it runs unattended, so it has to clean up after itself.
+     * is that it runs unattended, so it has to clean up after itself. Only
+     * backups/ is pruned; copied files are kept.
      */
-    private function prune(int $keepDays, bool $dryRun): void
+    private function prune(Filesystem $disk, int $keepDays, bool $dryRun): void
     {
-        $disk = Storage::disk(PrivateFile::disk());
         $cutoff = now()->subDays($keepDays)->getTimestamp();
         $removed = 0;
 

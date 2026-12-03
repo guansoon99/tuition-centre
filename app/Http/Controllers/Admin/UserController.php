@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exports\UsersExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UserRequest;
+use App\Http\Requests\Auth\LoginRequest;
 use App\Models\Course;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
@@ -18,11 +19,17 @@ class UserController extends Controller
 {
     public function index(Request $request): View
     {
-        // Alphabetical by name. LOWER() so SQLite (case-sensitive by default)
-        // sorts the same way MySQL's collation does; id breaks ties.
-        $users = $this->buildIndexQuery($request)
-            ->with('roles')
-            ->orderByRaw('LOWER(name) ASC')
+        // Alphabetical by name, id breaking ties. MySQL's collation
+        // (utf8mb4_unicode_ci) already ignores case, so a plain ORDER BY name
+        // sorts the same as LOWER(name) and, unlike it, can walk the
+        // users.name index to the 25 rows of a page. SQLite (tests, local)
+        // is case-sensitive, so it keeps LOWER().
+        $query = $this->buildIndexQuery($request)->with('roles');
+        $query->getConnection()->getDriverName() === 'sqlite'
+            ? $query->orderByRaw('LOWER(name) ASC')
+            : $query->orderBy('name');
+
+        $users = $query
             ->orderBy('id')
             ->paginate(25)
             ->withQueryString();
@@ -112,20 +119,19 @@ class UserController extends Controller
     }
 
     /**
-     * Bulk delete — SOFT deletes the selected users. Safety rails:
+     * Bulk delete. Safety rails:
      *   - Cannot delete the current user (would lock them out).
      *   - Cannot delete any admin (protects the admin realm from a bulk
      *     accident by a role holder who happens to have users.delete).
      *
-     * Soft delete means the row survives with deleted_at set, so:
-     *   - the user vanishes from every Eloquent query and can no longer log
-     *     in (Laravel's auth provider applies the global scope), but
-     *   - their enrollments, access logs, submissions and grades are all
-     *     preserved, and the account can be restored.
+     * Students (student role and nothing else) are deleted for good, with
+     * their enrollments, submissions, grades and uploaded files — see
+     * User::deleteForGood(). Their username and email are free again.
      *
-     * Nothing cascades, precisely because nothing is really deleted — a soft
-     * delete is an UPDATE, and ON DELETE CASCADE only fires on a DELETE.
-     * That's the intent here: the history is the point.
+     * Everyone else (teachers, staff) is still SOFT deleted: they can no
+     * longer log in and vanish from the lists, but the row stays. A real
+     * delete would cascade away the announcements and events they created,
+     * and their name stays on the materials and grades they left.
      *
      * Two permissions reach here. Delete removes any non-admin account.
      * Delete Student removes students only — an account that is a student
@@ -152,10 +158,11 @@ class UserController extends Controller
             if ($user->id === $selfId || $user->hasRole('admin')) {
                 continue;
             }
-            if (! $deleteAll && ! $user->hasExactRoles(['student'])) {
+            $studentOnly = $user->isStudentOnly();
+            if (! $deleteAll && ! $studentOnly) {
                 continue;
             }
-            $user->delete();
+            $studentOnly ? $user->deleteForGood() : $user->delete();
         }
 
         // Return to the exact filtered URL the admin was on — Laravel's
@@ -274,6 +281,12 @@ class UserController extends Controller
         } elseif ($isStudentNow && ! empty($data['password'])) {
             $user->plain_password = $data['password'];
             $user->save();
+        }
+
+        // A new password from an admin also lifts any login lock on the
+        // account; see LoginRequest.
+        if (! empty($data['password'])) {
+            LoginRequest::clearAccountLock($user->username);
         }
 
         return redirect()

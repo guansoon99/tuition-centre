@@ -73,7 +73,7 @@ class SubmissionStatusExportTest extends TestCase
             'plain_password' => strtoupper($username).'-pw',
             'phone' => '0123456789',
             'email' => $username.'@example.test',
-            'ic_number' => '051201070001',
+            'ic_number' => 'IC'.strtoupper($username), // one per person: IC numbers are unique
         ]);
         $user->assignRole($role);
         Enrollment::create([
@@ -134,9 +134,9 @@ class SubmissionStatusExportTest extends TestCase
 
         $this->assertSame([
             ['Alice Tan', 'student1', 'STUDENT1-pw', '0123456789',
-                'student1@example.test', '051201070001', 'Yes', 'Submitted'],
+                'student1@example.test', 'ICSTUDENT1', 'Yes', 'Submitted'],
             ['Bob Lim', 'student2', 'STUDENT2-pw', '0123456789',
-                'student2@example.test', '051201070001', 'Yes', 'Not submitted'],
+                'student2@example.test', 'ICSTUDENT2', 'Yes', 'Not submitted'],
         ], $this->rows());
     }
 

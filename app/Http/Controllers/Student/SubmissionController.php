@@ -178,12 +178,25 @@ class SubmissionController extends Controller
             return response()->json(['message' => self::REJECTED], 422);
         }
 
+        // Checked; now move it to a key the browser was never given, so the
+        // presigned URL can't be used again to swap in different bytes. See
+        // PrivateFile::move. This also makes registering the same upload
+        // twice impossible: the second call finds nothing at the old key.
+        $finalKey = $prefix.Str::uuid().'.'.pathinfo($key, PATHINFO_EXTENSION);
+        PrivateFile::move($key, $finalKey);
+        $key = $finalKey;
+
         try {
             DB::transaction(function () use ($material, $user, $key, $size, $mime, $validated) {
                 $submission = Submission::firstOrCreate(
                     ['material_id' => $material->id, 'user_id' => $user->id],
                     ['submitted_at' => now()],
                 );
+
+                // Lock the submission row before counting its files. Without
+                // the lock two uploads at once (MySQL, repeatable read) both
+                // counted the same number and both got in over the limit.
+                Submission::whereKey($submission->getKey())->lockForUpdate()->first();
 
                 $maxFiles = $material->maxFiles();
 
