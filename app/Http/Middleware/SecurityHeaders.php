@@ -78,14 +78,21 @@ class SecurityHeaders
         $storage = $this->storageOrigins();
         $dev = $this->viteDevOrigins();
 
+        // Cloudflare Web Analytics: Cloudflare inserts its beacon script into
+        // the pages it proxies, and the beacon reports the visit back. The
+        // first production deploy of this policy blocked it, which stops the
+        // visitor counts in the Cloudflare dashboard.
+        $analyticsScript = 'https://static.cloudflareinsights.com';
+        $analyticsReport = 'https://cloudflareinsights.com';
+
         $policy = [
             'default-src' => ["'self'"],
-            'script-src' => ["'self'", "'unsafe-inline'", "'unsafe-eval'", ...$dev['http']],
+            'script-src' => ["'self'", "'unsafe-inline'", "'unsafe-eval'", $analyticsScript, ...$dev['http']],
             'style-src' => ["'self'", "'unsafe-inline'", ...$dev['http']],
             'img-src' => ["'self'", 'data:', 'blob:', 'https:'],
             'font-src' => ["'self'", 'data:'],
             'media-src' => ["'self'", 'blob:', ...$storage],
-            'connect-src' => ["'self'", ...$storage, ...$dev['http'], ...$dev['ws']],
+            'connect-src' => ["'self'", $analyticsReport, ...$storage, ...$dev['http'], ...$dev['ws']],
             'frame-src' => ["'self'", ...$storage],
             'object-src' => ["'none'"],
             'base-uri' => ["'self'"],

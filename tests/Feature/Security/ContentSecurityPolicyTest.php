@@ -41,6 +41,15 @@ class ContentSecurityPolicyTest extends TestCase
         $this->assertSame('/api/csp-report', $p['report-uri']);
     }
 
+    /** Cloudflare inserts its analytics beacon into proxied pages; blocking it stops the visit counts. */
+    public function test_cloudflare_web_analytics_is_allowed(): void
+    {
+        $p = $this->policy();
+
+        $this->assertStringContainsString('https://static.cloudflareinsights.com', $p['script-src']);
+        $this->assertStringContainsString('https://cloudflareinsights.com', $p['connect-src']);
+    }
+
     /** Uploads PUT to R2 and video / PDFs load from it: its host must be allowed. */
     public function test_the_r2_endpoint_is_allowed_where_the_browser_uses_it(): void
     {
