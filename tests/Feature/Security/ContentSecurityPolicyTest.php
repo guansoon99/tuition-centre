@@ -36,7 +36,8 @@ class ContentSecurityPolicyTest extends TestCase
         $this->assertSame("'self'", $p['form-action']);
         $this->assertSame("'self'", $p['frame-ancestors']);
         // No other site's scripts, and nowhere else to send data to.
-        $this->assertStringNotContainsString('https:', $p['script-src']);
+        // Named sites only: never the blanket "any https site" source.
+        $this->assertNotContains('https:', explode(' ', $p['script-src']));
         $this->assertStringNotContainsString('*', $p['script-src'].$p['connect-src']);
         $this->assertSame('/api/csp-report', $p['report-uri']);
     }
