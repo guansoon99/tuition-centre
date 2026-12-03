@@ -18,7 +18,7 @@
                  const msg = `Delete ${this.selected.length} user(s)?\n\n`
                      + `Your own account and any admin accounts in the selection will be skipped automatically. `
                      + `Students are deleted permanently, together with their enrollments, submissions, grades and uploaded files. This cannot be undone.\n\n`
-                     + `Teachers and staff can no longer log in and disappear from these lists, but their records are kept.`;
+                     + `Teachers and staff are deleted permanently too. The materials, grades and feedback they left stay, without their name.`;
                  if (! confirm(msg)) return;
                  this.$refs.bulkDeleteForm.submit();
              },

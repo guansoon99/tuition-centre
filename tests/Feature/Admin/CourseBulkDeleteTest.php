@@ -96,11 +96,11 @@ class CourseBulkDeleteTest extends TestCase
 
         // Hard delete, not soft — the row is physically gone. A soft delete
         // emits an UPDATE, which fires no ON DELETE CASCADE at all.
-        $this->assertNull(Course::withTrashed()->find($course->id));
+        $this->assertNull(Course::find($course->id));
 
         // ...so the whole chain unwound with it.
-        $this->assertNull(Section::withTrashed()->find($section->id));
-        $this->assertNull(Material::withTrashed()->find($material->id));
+        $this->assertNull(Section::find($section->id));
+        $this->assertNull(Material::find($material->id));
         $this->assertDatabaseMissing('submissions', ['id' => $submission->id]);
         $this->assertDatabaseMissing('submission_files', ['id' => $submissionFile->id]);
     }
@@ -116,7 +116,7 @@ class CourseBulkDeleteTest extends TestCase
         $this->actingAs($this->admin)
             ->post('/courses/bulk-destroy', ['ids' => [$course->id]]);
 
-        $this->assertSame(0, Section::withTrashed()->where('course_id', $course->id)->count());
+        $this->assertSame(0, Section::where('course_id', $course->id)->count());
         $this->assertSame(0, \DB::table('enrollments')->where('course_id', $course->id)->count());
         $this->assertSame(0, \DB::table('course_views')->where('course_id', $course->id)->count());
     }
@@ -137,28 +137,8 @@ class CourseBulkDeleteTest extends TestCase
     }
 
     /**
-     * Files hanging off already-soft-deleted sections/materials still get
-     * cascade-removed at the DB level, so they have to be unlinked too —
-     * otherwise the rows vanish and the paths become unreachable forever.
-     */
-    public function test_bulk_delete_cleans_files_behind_soft_deleted_children(): void
-    {
-        ['course' => $course, 'section' => $section,
-         'materialPath' => $materialPath, 'disk' => $disk] = $this->makeCourseWithSubmission();
-
-        $section->delete(); // soft
-        $this->assertTrue($disk->exists($materialPath));
-
-        $this->actingAs($this->admin)
-            ->post('/courses/bulk-destroy', ['ids' => [$course->id]]);
-
-        $this->assertFalse($disk->exists($materialPath), 'File under a soft-deleted section should still be unlinked.');
-    }
-
-    /**
-     * slug and code are plain unique columns with no deleted_at awareness,
-     * so a soft-deleted course would squat its code forever and the admin
-     * could never recreate it. Hard delete frees them.
+     * slug and code are unique columns: a deleted course must free them so
+     * the admin can recreate it.
      */
     public function test_deleted_course_code_can_be_reused(): void
     {

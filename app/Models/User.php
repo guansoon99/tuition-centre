@@ -5,14 +5,13 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
-    use HasFactory, HasRoles, Notifiable, SoftDeletes;
+    use HasFactory, HasRoles, Notifiable;
 
     protected $fillable = [
         'username',
@@ -67,9 +66,8 @@ class User extends Authenticatable
     }
 
     /**
-     * A student account and nothing else. Only these are deleted for good;
-     * staff stay soft-deleted, because the announcements and events they
-     * created cascade away with a real delete.
+     * A student account and nothing else. The Delete Student permission
+     * reaches only these.
      */
     public function isStudentOnly(): bool
     {
@@ -77,10 +75,15 @@ class User extends Authenticatable
     }
 
     /**
-     * Remove a student completely: the account row, everything the database
-     * cascades from it (enrollments, submissions with their file and
-     * feedback rows, course views, collapsed sections), the files those rows
-     * pointed at in storage, notifications and roles.
+     * Remove an account completely: the row, everything the database
+     * cascades from it (enrollments and teacher memberships, submissions
+     * with their file and feedback rows, course views, collapsed sections,
+     * student imports), the files those rows pointed at in storage,
+     * notifications and roles.
+     *
+     * What a staff member made stays: materials, grades and feedback keep
+     * existing with their uploader/grader cleared by the foreign keys, and
+     * announcements and events record no author at all.
      *
      * Feedback files go too: they hang off the student's submission, and
      * once the submission row is gone nothing could ever reach or remove
@@ -100,14 +103,19 @@ class User extends Authenticatable
             SubmissionFile::whereIn('submission_id', $submissionIds)->pluck('file_path')->all(),
             FeedbackFile::whereIn('submission_id', $submissionIds)->pluck('file_path')->all(),
         );
+        // Spreadsheets this account imported, and the credential sheets made
+        // from them: their rows cascade away, so nothing else would find them.
+        $importPaths = StudentImport::where('user_id', $this->id)->get(['stored_path', 'credentials_path'])
+            ->flatMap(fn ($import) => [$import->stored_path, $import->credentials_path])
+            ->filter()->values()->all();
 
         // No session to clear: sessions are files, and a session whose user
         // no longer exists is logged out on its next request.
         \Illuminate\Support\Facades\DB::transaction(function () {
             $this->notifications()->delete();
 
-            // HasRoles detaches roles and permissions on a force delete.
-            $this->forceDelete();
+            // HasRoles detaches roles and permissions on delete.
+            $this->delete();
         });
 
         foreach ([
@@ -120,6 +128,9 @@ class User extends Authenticatable
 
         foreach ($paths as $path) {
             \App\Support\PrivateFile::forget($path);
+        }
+        foreach ($importPaths as $path) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($path);
         }
         foreach ($assignmentIds as $assignmentId) {
             \Illuminate\Support\Facades\Storage::disk(\App\Support\PrivateFile::disk())
@@ -152,12 +163,8 @@ class User extends Authenticatable
 
     public function enrolledCourses(): BelongsToMany
     {
-        // wherePivotNull('deleted_at') hides soft-deleted enrollment rows —
-        // belongsToMany doesn't apply the Enrollment SoftDeletes scope on
-        // its own so we have to filter the pivot explicitly.
         return $this->belongsToMany(Course::class, 'enrollments')
             ->wherePivot('role_on_course', Enrollment::ROLE_STUDENT)
-            ->wherePivotNull('deleted_at')
             ->withPivot(['is_active', 'enrolled_at', 'expires_at', 'last_accessed_at', 'role_on_course'])
             ->withTimestamps();
     }
@@ -166,7 +173,6 @@ class User extends Authenticatable
     {
         return $this->belongsToMany(Course::class, 'enrollments')
             ->wherePivot('role_on_course', Enrollment::ROLE_TEACHER)
-            ->wherePivotNull('deleted_at')
             ->withPivot(['is_active', 'enrolled_at', 'expires_at', 'last_accessed_at', 'role_on_course'])
             ->withTimestamps();
     }

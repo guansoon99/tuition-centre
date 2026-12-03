@@ -77,8 +77,8 @@ class UsersDeleteStudentPermissionTest extends TestCase
             ->post(route('users.bulk-destroy'), ['ids' => [$this->teacher->id, $this->admin->id, $this->student->id]])
             ->assertRedirect();
 
-        $this->assertNotSoftDeleted('users', ['id' => $this->teacher->id]);
-        $this->assertNotSoftDeleted('users', ['id' => $this->admin->id]);
+        $this->assertDatabaseHas('users', ['id' => $this->teacher->id]);
+        $this->assertDatabaseHas('users', ['id' => $this->admin->id]);
         // The student in the same batch still goes: the others are skipped, not the request.
         $this->assertDatabaseMissing('users', ['id' => $this->student->id]);
     }
@@ -91,7 +91,7 @@ class UsersDeleteStudentPermissionTest extends TestCase
             ->post(route('users.bulk-destroy'), ['ids' => [$this->student->id]])
             ->assertRedirect();
 
-        $this->assertNotSoftDeleted('users', ['id' => $this->student->id]);
+        $this->assertDatabaseHas('users', ['id' => $this->student->id]);
     }
 
     public function test_full_delete_still_removes_a_teacher(): void
@@ -102,7 +102,7 @@ class UsersDeleteStudentPermissionTest extends TestCase
             ->post(route('users.bulk-destroy'), ['ids' => [$this->teacher->id]])
             ->assertRedirect();
 
-        $this->assertSoftDeleted('users', ['id' => $this->teacher->id]);
+        $this->assertDatabaseMissing('users', ['id' => $this->teacher->id]);
     }
 
     public function test_neither_permission_means_no_bulk_delete_at_all(): void
@@ -113,7 +113,7 @@ class UsersDeleteStudentPermissionTest extends TestCase
             ->post(route('users.bulk-destroy'), ['ids' => [$this->student->id]])
             ->assertForbidden();
 
-        $this->assertNotSoftDeleted('users', ['id' => $this->student->id]);
+        $this->assertDatabaseHas('users', ['id' => $this->student->id]);
     }
 
     public function test_the_list_offers_a_checkbox_on_student_rows_only(): void

@@ -164,10 +164,7 @@ class CourseMedia extends PrivateImage
      * in the second, so every candidate is checked against the rest first.
      *
      * $exceptMaterialIds are the materials being deleted or edited: their own
-     * (old) bodies must not count as references to themselves. This matters
-     * more than it looks — the lookup below is withTrashed, so a material that
-     * has just been soft-deleted still counts unless it is named here, and
-     * nothing would ever be purged.
+     * (old) bodies must not count as references to themselves.
      */
     public static function purgeUnreferenced(int $courseId, array $filenames, array|int|null $exceptMaterialIds = null): int
     {
@@ -184,16 +181,14 @@ class CourseMedia extends PrivateImage
         // filename into $filenames — they are UUIDs and never appear in text —
         // but if one ever did, the body scan below would not see it and the
         // banner would be deleted. Same blind spot the orphan sweep had.
-        \App\Models\Course::withTrashed()
+        \App\Models\Course::query()
             ->whereNotNull('banner_image')
             ->pluck('banner_image')
             ->each(function ($path) use (&$stillUsed) {
                 $stillUsed[basename($path)] = true;
             });
 
-        // withTrashed: a soft-deleted material can still be force-deleted
-        // later, and until then its body is the only record of what it used.
-        \App\Models\Material::withTrashed()
+        \App\Models\Material::query()
             ->whereNotNull('body')
             ->when($except !== [], fn ($q) => $q->whereKeyNot($except))
             ->select('id', 'body')

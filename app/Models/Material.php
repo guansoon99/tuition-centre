@@ -9,11 +9,10 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Material extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory;
 
     public const TYPE_PDF = 'pdf';
     public const TYPE_EXTERNAL_LINK = 'external_link';
@@ -257,17 +256,12 @@ class Material extends Model
      * returned on it. The submission rows go with the material through the
      * foreign keys.
      *
-     * Materials used to be soft-deleted, which hid them but kept everything,
-     * including student work nobody could reach any more. The SoftDeletes
-     * trait stays only so rows hidden that way can still be found and
-     * removed with this.
-     *
      * Rows first, then files: if the delete fails nothing is lost, and the
      * paths are collected before the rows that list them disappear.
      */
     public function deleteForGood(): void
     {
-        $courseId = Section::withTrashed()->whereKey($this->section_id)->value('course_id');
+        $courseId = Section::whereKey($this->section_id)->value('course_id');
         $embedded = CourseMedia::filenamesIn($this->getRawOriginal('body'));
 
         $submissionIds = Submission::where('material_id', $this->id)->select('id');
@@ -277,7 +271,7 @@ class Material extends Model
             FeedbackFile::whereIn('submission_id', $submissionIds)->pluck('file_path')->all(),
         );
 
-        $this->forceDelete();
+        $this->delete();
 
         foreach ($paths as $path) {
             PrivateFile::forget($path);

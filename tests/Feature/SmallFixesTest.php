@@ -96,31 +96,14 @@ class SmallFixesTest extends TestCase
 
         $this->actingAs($this->admin)->delete(route('materials.destroy', $assignment))->assertRedirect();
 
-        $this->assertNull(Material::withTrashed()->find($assignment->id));
+        $this->assertNull(Material::find($assignment->id));
         $this->assertSame(0, Submission::count());
         $this->assertSame(0, SubmissionFile::count());
         Storage::disk(PrivateFile::disk())->assertMissing('work/essay.pdf');
         Storage::disk(PrivateFile::disk())->assertMissing('work/feedback.pdf');
     }
 
-    public function test_materials_deleted_the_old_way_can_be_removed_for_good(): void
-    {
-        Storage::fake(PrivateFile::disk());
-        Storage::disk(PrivateFile::disk())->put('old/notes.pdf', 'pdf');
-        $old = Material::factory()->create(['section_id' => $this->section->id, 'file_path' => 'old/notes.pdf']);
-        $old->delete(); // soft, as it used to be
-        $kept = Material::factory()->create(['section_id' => $this->section->id]);
-
-        $this->artisan('materials:purge-deleted --dry-run')->assertSuccessful();
-        $this->assertNotNull(Material::withTrashed()->find($old->id));
-
-        $this->artisan('materials:purge-deleted')->assertSuccessful();
-        $this->assertNull(Material::withTrashed()->find($old->id));
-        Storage::disk(PrivateFile::disk())->assertMissing('old/notes.pdf');
-        $this->assertNotNull(Material::find($kept->id));
-    }
-
-    // 3. Re-enrolling a student whose row was soft-deleted
+    // 3. Re-enrolling a student whose enrolment was switched off
 
     public function test_re_enrolling_a_removed_student_really_brings_them_back(): void
     {
@@ -129,13 +112,13 @@ class SmallFixesTest extends TestCase
             'course_id' => $this->course->id, 'user_id' => $student->id,
             'role_on_course' => Enrollment::ROLE_STUDENT, 'is_active' => true, 'enrolled_at' => now(),
         ]);
-        $row->delete();
+        $row->update(['is_active' => false]);
 
         $this->actingAs($this->admin)->post(route('courses.enrollments.store', $this->course), [
             'user_id' => $student->id,
         ])->assertSessionHasNoErrors();
 
-        $this->assertNull($row->fresh()->deleted_at);
+        $this->assertTrue($row->fresh()->is_active);
         $this->assertTrue($student->fresh()->isEnrolledIn($this->course));
     }
 

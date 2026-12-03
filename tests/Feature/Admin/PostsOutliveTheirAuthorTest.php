@@ -45,7 +45,7 @@ class PostsOutliveTheirAuthorTest extends TestCase
         $this->assertSame(1, Announcement::count());
         $this->assertSame(1, Event::count());
 
-        $author->forceDelete();
+        $author->delete();
 
         $this->assertSame(1, Announcement::count());
         $this->assertSame(1, Event::count());

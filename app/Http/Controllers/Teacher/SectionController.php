@@ -225,11 +225,6 @@ class SectionController extends Controller
         $course = $section->course;
 
         /*
-         * forceDelete, not delete. Soft-deleting left the section's materials
-         * behind: the FK cascade is a database constraint and only fires on a
-         * real DELETE, so nothing downstream was removed and every file stayed
-         * in storage referenced by nothing.
-         *
          * The cascade reaches further than it first appears:
          *
          *   sections -> materials -> submissions -> submission_files
@@ -240,7 +235,7 @@ class SectionController extends Controller
          * collected BEFORE the rows disappear, because afterwards there is
          * nothing left to say which objects belonged to this section.
          */
-        $materials = $section->materials()->withTrashed()->get();
+        $materials = $section->materials()->get();
         $embedded = [];
         $paths = [];
 
@@ -262,7 +257,7 @@ class SectionController extends Controller
 
         // Rows first: if this fails, nothing has been deleted from storage and
         // the section is still intact.
-        $section->forceDelete();
+        $section->delete();
 
         foreach ($paths as $path) {
             PrivateFile::forget($path);

@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 
 class Course extends Model
@@ -28,7 +27,7 @@ class Course extends Model
      */
     public const NO_SELF_REMOVE_MESSAGE = "You cannot remove yourself from a course's teachers. Ask an admin.";
 
-    use HasFactory, SoftDeletes;
+    use HasFactory;
 
     protected $fillable = [
         'slug',
@@ -69,12 +68,8 @@ class Course extends Model
 
     public function teachers(): BelongsToMany
     {
-        // wherePivotNull('deleted_at') is essential: belongsToMany doesn't
-        // apply the Enrollment model's SoftDeletes scope, so without it any
-        // soft-deleted teacher row would still show up in $course->teachers.
         return $this->belongsToMany(User::class, 'enrollments')
             ->wherePivot('role_on_course', Enrollment::ROLE_TEACHER)
-            ->wherePivotNull('deleted_at')
             // enrolled_at/expires_at are the merged column names —
             // migration mapped course_teacher.assigned_at → enrolled_at
             // and course_teacher.ends_at → expires_at.
@@ -103,11 +98,8 @@ class Course extends Model
 
     public function students(): BelongsToMany
     {
-        // See teachers() — wherePivotNull('deleted_at') keeps soft-deleted
-        // student rows out of the visible/counted list.
         return $this->belongsToMany(User::class, 'enrollments')
             ->wherePivot('role_on_course', Enrollment::ROLE_STUDENT)
-            ->wherePivotNull('deleted_at')
             ->withPivot(['is_active', 'enrolled_at', 'expires_at', 'last_accessed_at', 'role_on_course'])
             ->withTimestamps();
     }

@@ -38,7 +38,7 @@ class CourseRequest extends FormRequest
 
                         return;
                     }
-                    $taken = Course::withTrashed()
+                    $taken = Course::query()
                         ->where('slug', $slug)
                         ->when($courseId, fn ($q) => $q->whereKeyNot($courseId))
                         ->exists();

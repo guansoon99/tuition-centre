@@ -100,7 +100,7 @@ class StudentHardDeleteTest extends TestCase
             ->post(route('users.bulk-destroy'), ['ids' => [$gone->id]])
             ->assertRedirect();
 
-        $this->assertNull(User::withTrashed()->find($gone->id));
+        $this->assertNull(User::find($gone->id));
         foreach (['enrollments', 'submissions'] as $table) {
             $this->assertDatabaseMissing($table, ['user_id' => $gone->id]);
         }
@@ -126,7 +126,7 @@ class StudentHardDeleteTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $again->id, 'email' => 'back@example.test']);
     }
 
-    public function test_teachers_in_the_same_batch_are_only_soft_deleted(): void
+    public function test_teachers_in_the_same_batch_are_removed_too(): void
     {
         ['student' => $student] = $this->studentWithWork('batch_stu');
         $teacher = User::factory()->create();
@@ -135,8 +135,8 @@ class StudentHardDeleteTest extends TestCase
         $this->actingAs($this->admin)
             ->post(route('users.bulk-destroy'), ['ids' => [$student->id, $teacher->id]]);
 
-        $this->assertNull(User::withTrashed()->find($student->id));
-        $this->assertSoftDeleted('users', ['id' => $teacher->id]);
+        $this->assertNull(User::find($student->id));
+        $this->assertNull(User::find($teacher->id));
     }
 
     /** Logged in when deleted: thrown out on the next click. */
@@ -149,25 +149,5 @@ class StudentHardDeleteTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         $this->get('/courses')->assertRedirect('/login');
-    }
-
-    public function test_students_deleted_the_old_way_are_purged_and_staff_kept(): void
-    {
-        ['student' => $old, 'work' => $work] = $this->studentWithWork('old_stu');
-        $old->delete();
-        $teacher = User::factory()->create();
-        $teacher->assignRole('teacher');
-        $teacher->delete();
-
-        $this->artisan('users:purge-deleted-students --dry-run')
-            ->expectsOutputToContain('1 deleted student(s), with 1 submission(s)')
-            ->assertSuccessful();
-        $this->assertNotNull(User::withTrashed()->find($old->id));
-
-        $this->artisan('users:purge-deleted-students')->assertSuccessful();
-
-        $this->assertNull(User::withTrashed()->find($old->id));
-        Storage::disk(PrivateFile::disk())->assertMissing($work);
-        $this->assertSoftDeleted('users', ['id' => $teacher->id]);
     }
 }

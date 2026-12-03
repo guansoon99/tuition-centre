@@ -69,10 +69,6 @@ class CourseTeacherController extends Controller
         );
 
         // Only remove the teacher row — leave any student enrollment alone.
-        // Uses forceDelete (not delete) because Course::teachers() reads the
-        // pivot table directly and doesn't apply Enrollment's soft-delete
-        // scope — a soft-deleted row would still show up in the list. Also
-        // matches pre-merge behavior where detach() was a hard delete.
         //
         // Fetch and delete via the model instance (not the query builder)
         // so the EnrollmentObserver fires and busts userEnrolled/userRecent,
@@ -83,7 +79,7 @@ class CourseTeacherController extends Controller
             ->first();
 
         if ($enrollment) {
-            $enrollment->forceDelete();
+            $enrollment->delete();
         }
 
         // Defence in depth: bust the course-list cache the teacher will hit

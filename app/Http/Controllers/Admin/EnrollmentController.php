@@ -31,14 +31,7 @@ class EnrollmentController extends Controller
         // Match on role too — the same (user, course) pair can now hold
         // both a student and a teacher row, and we only want to reuse the
         // student one when re-enrolling.
-        //
-        // Use withTrashed so a previously soft-deleted row is restored
-        // instead of triggering a UNIQUE constraint violation on INSERT
-        // (the soft-deleted row still occupies the composite key slot).
-        // forceFill, not fill: deleted_at isn't fillable, and fill() dropped
-        // it without a word, so the row stayed deleted while the page said
-        // the student was back.
-        $existing = Enrollment::withTrashed()
+        $existing = Enrollment::query()
             ->where('user_id', $student->id)
             ->where('course_id', $course->id)
             ->where('role_on_course', Enrollment::ROLE_STUDENT)
@@ -49,7 +42,6 @@ class EnrollmentController extends Controller
                 'enrolled_at' => $data['enrolled_at'] ?? now(),
                 'expires_at' => $data['expires_at'] ?? null,
                 'is_active' => true,
-                'deleted_at' => null,
             ])->save();
         } else {
             Enrollment::create([
@@ -93,7 +85,7 @@ class EnrollmentController extends Controller
         // later re-enroll would fail with "UNIQUE constraint failed". Use
         // is_active=false via the Edit form if you want to keep a history
         // of the enrollment.
-        $enrollment->forceDelete();
+        $enrollment->delete();
 
         return back()->with('status', 'Enrollment removed.');
     }
@@ -140,21 +132,18 @@ class EnrollmentController extends Controller
 
             // Only look at the student membership row — a user could also
             // be a teacher of the same course in a separate enrollments row.
-            // withTrashed so a soft-deleted row is restored instead of
-            // triggering a UNIQUE constraint violation on INSERT below.
-            $existing = Enrollment::withTrashed()
+            $existing = Enrollment::query()
                 ->where('user_id', $user->id)
                 ->where('course_id', $course->id)
                 ->where('role_on_course', Enrollment::ROLE_STUDENT)
                 ->first();
             if ($existing) {
-                if ($existing->is_active && $existing->deleted_at === null) {
+                if ($existing->is_active) {
                     $results['already']++;
                 } else {
                     $existing->forceFill([
                         'is_active' => true,
                         'expires_at' => $expiresAt,
-                        'deleted_at' => null,
                     ])->save();
                     $results['reactivated']++;
                 }

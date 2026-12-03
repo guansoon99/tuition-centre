@@ -165,11 +165,10 @@ class StudentImporter
             ->flip();
         $seenInBatch = [];
 
-        // Emails, unlike names, are a hard database constraint — and it is a
-        // UNIQUE index, which sees soft-deleted rows. withTrashed() is what
-        // keeps a trashed student's address from getting past this check and
-        // blowing up the INSERT instead of being reported as a bad row.
-        $existingEmails = User::withTrashed()
+        // Emails, unlike names, are a hard database constraint (a UNIQUE
+        // index): a clash is reported as a bad row instead of blowing up the
+        // INSERT.
+        $existingEmails = User::query()
             ->whereNotNull('email')
             ->pluck('email')
             ->map(fn ($e) => mb_strtolower(trim((string) $e)))
@@ -177,11 +176,11 @@ class StudentImporter
             ->flip();
         $seenEmails = [];
 
-        // IC numbers, the same way: a UNIQUE index, so withTrashed(). Unlike
+        // IC numbers, the same way: a UNIQUE index. Unlike
         // a shared name, a shared IC is the same person for certain, so it
         // is an error even when the admin picked "Create Everyone" — that
         // button is for two different people with one name.
-        $existingIcs = User::withTrashed()
+        $existingIcs = User::query()
             ->whereNotNull('ic_number')
             ->pluck('ic_number')
             ->flip();

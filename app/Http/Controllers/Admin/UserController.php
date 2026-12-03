@@ -128,10 +128,8 @@ class UserController extends Controller
      * their enrollments, submissions, grades and uploaded files — see
      * User::deleteForGood(). Their username and email are free again.
      *
-     * Everyone else (teachers, staff) is still SOFT deleted: they can no
-     * longer log in and vanish from the lists, but the row stays. A real
-     * delete would cascade away the announcements and events they created,
-     * and their name stays on the materials and grades they left.
+     * Staff are removed the same way. What they made stays: materials,
+     * grades and feedback lose only the uploader/grader name.
      *
      * Two permissions reach here. Delete removes any non-admin account.
      * Delete Student removes students only — an account that is a student
@@ -162,7 +160,7 @@ class UserController extends Controller
             if (! $deleteAll && ! $studentOnly) {
                 continue;
             }
-            $studentOnly ? $user->deleteForGood() : $user->delete();
+            $user->deleteForGood();
         }
 
         // Return to the exact filtered URL the admin was on — Laravel's

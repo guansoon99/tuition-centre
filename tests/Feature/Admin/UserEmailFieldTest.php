@@ -124,26 +124,6 @@ class UserEmailFieldTest extends TestCase
         $this->assertNull(User::where('username', 'new_person')->first());
     }
 
-    /**
-     * A soft-deleted account keeps its email, so the address stays taken.
-     *
-     * That is the documented trade-off of soft deletes on this table (see the
-     * 2026_08_13 migration). Validation has to agree with the database here —
-     * if the rule looked only at live rows it would pass, then the INSERT
-     * would fail on the constraint.
-     */
-    public function test_a_soft_deleted_users_email_is_still_taken(): void
-    {
-        $gone = User::factory()->create(['email' => 'archived@example.test']);
-        $gone->delete();
-
-        $this->assertSoftDeleted('users', ['id' => $gone->id]);
-
-        $this->actingAs($this->admin)
-            ->post('/users', $this->payload(['email' => 'archived@example.test']))
-            ->assertSessionHasErrors('email');
-    }
-
     // ---- Editing ------------------------------------------------------------
 
     public function test_an_email_can_be_added_to_an_existing_user(): void

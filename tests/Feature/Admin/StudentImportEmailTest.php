@@ -105,28 +105,6 @@ class StudentImportEmailTest extends TestCase
         $this->assertStringContainsString('already in use', $result['errors'][0]['reason']);
     }
 
-    /**
-     * The one that would otherwise crash the import.
-     *
-     * A soft-deleted user still occupies their email at the database level,
-     * but is invisible to a plain Eloquent query — so a check that forgets
-     * withTrashed() passes here and then dies on the INSERT.
-     */
-    public function test_an_email_held_by_a_soft_deleted_user_is_reported_not_thrown(): void
-    {
-        $gone = User::factory()->create(['email' => 'archived@example.test']);
-        $gone->delete();
-        $this->assertSoftDeleted('users', ['id' => $gone->id]);
-
-        $result = $this->importRows([
-            ['name' => 'Reuser', 'email' => 'archived@example.test'],
-        ]);
-
-        $this->assertCount(0, $result['ok']);
-        $this->assertCount(1, $result['errors']);
-        $this->assertStringContainsString('already in use', $result['errors'][0]['reason']);
-    }
-
     public function test_the_same_email_twice_in_one_file_keeps_the_first_row(): void
     {
         $result = $this->importRows([

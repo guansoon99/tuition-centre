@@ -79,10 +79,9 @@ class SweepOrphanedSubmissionFiles extends Command
                 ->flip()
         );
 
-        // Material PDFs. withTrashed so a soft-deleted material keeps its file
-        // for as long as the row could come back.
+        // Material PDFs.
         $known = $known->union(
-            Material::withTrashed()
+            Material::query()
                 ->whereIn('file_path', $objects)
                 ->pluck('file_path')
                 ->flip()
@@ -157,24 +156,17 @@ class SweepOrphanedSubmissionFiles extends Command
     {
         $found = [];
 
-        Course::withTrashed()
+        Course::query()
             ->whereNotNull('banner_image')
             ->pluck('banner_image')
             ->each(function ($path) use (&$found) {
                 $found[basename($path)] = true;
             });
 
-        // withTrashed, and chunkById rather than chunk.
-        //
-        // Soft-deleted materials must still count: their media is removed
-        // deliberately by MaterialController::destroy, so anything left here
-        // belonging to a trashed material got there some other way and is not
-        // this command's to guess about. Without it, a soft delete would let
-        // this sweep destroy media that a restore would need.
-        //
-        // chunkById because offset paging can skip a row, and a skipped body
-        // makes its media look unreferenced — i.e. deletes a live file.
-        Material::withTrashed()
+        // chunkById rather than chunk: offset paging can skip a row, and a
+        // skipped body makes its media look unreferenced — i.e. deletes a
+        // live file.
+        Material::query()
             ->whereNotNull('body')
             ->select('id', 'body')
             ->chunkById(500, function ($rows) use (&$found) {

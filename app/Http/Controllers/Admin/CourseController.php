@@ -249,12 +249,6 @@ class CourseController extends Controller
      *   courses → sections → materials → submissions → submission_files
      *   courses → enrollments / course_views / announcements / access_logs
      *
-     * This MUST be forceDelete(), not delete(). Course uses SoftDeletes, and
-     * a soft delete emits `UPDATE courses SET deleted_at = ...` — an UPDATE,
-     * which fires no ON DELETE CASCADE at all. Every child row would stay
-     * live while we removed their files, and the course would go on squatting
-     * its unique slug/code so the admin could never reuse that code.
-     *
      * Order matters: caches and file paths are both read from rows the delete
      * destroys, so they're gathered first. Files are unlinked only after the
      * transaction commits — if the delete fails we want the files still on
@@ -287,20 +281,15 @@ class CourseController extends Controller
         }
 
         // --- 2. Collect every file path the cascade is about to orphan. ---
-        // withTrashed() throughout: a soft-deleted section or material is
-        // still a real row that the cascade will remove, and its file is
-        // still on disk. Miss it here and the row vanishes with the only
-        // reference to that file — it leaks forever.
-
-        $sectionIds = Section::withTrashed()
+        $sectionIds = Section::query()
             ->whereIn('course_id', $courseIds)
             ->pluck('id');
 
-        $materialIds = Material::withTrashed()
+        $materialIds = Material::query()
             ->whereIn('section_id', $sectionIds)
             ->pluck('id');
 
-        $materialPaths = Material::withTrashed()
+        $materialPaths = Material::query()
             ->whereIn('id', $materialIds)
             ->whereNotNull('file_path')
             ->pluck('file_path')
@@ -322,7 +311,7 @@ class CourseController extends Controller
 
         // --- 3. Drop the rows. The FK chain clears everything downstream. ---
         DB::transaction(function () use ($courseIds) {
-            Course::whereIn('id', $courseIds)->forceDelete();
+            Course::whereIn('id', $courseIds)->delete();
         });
 
         // --- 4. DB is committed — now free the disk. ---
