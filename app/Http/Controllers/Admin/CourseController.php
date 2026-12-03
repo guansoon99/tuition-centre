@@ -148,23 +148,20 @@ class CourseController extends Controller
                 ->limit(200)
                 ->get(['id', 'username', 'name']);
 
-            // Same search as /users: a substring of the username or the name.
-            // Server-side rather than filtering rows in the browser, so it
-            // works the same on a course with 300 students as with 8.
+            // The search box filters the table in the browser as you type
+            // (same rule as /users: a substring of the username or the
+            // name). It used to reload the page on every pause, which threw
+            // the cursor out of the box and dropped whatever was typed during
+            // the reload. Every enrolled row is on the page anyway, so there
+            // is nothing to fetch. ?q= still works: the view hides the rows
+            // that do not match before the page is shown.
             $studentSearch = $request->string('q')->trim()->value();
 
             // whereHas('user') drops rows whose student has been soft deleted
             // - the enrollment survives (nothing cascades on a soft delete)
             // but ->user resolves to null, which the table would fatal on.
             $enrollments = $course->enrollments()
-                ->whereHas('user', function ($u) use ($studentSearch) {
-                    if ($studentSearch !== '') {
-                        $u->where(function ($q) use ($studentSearch) {
-                            $q->where('username', 'like', "%{$studentSearch}%")
-                                ->orWhere('name', 'like', "%{$studentSearch}%");
-                        });
-                    }
-                })
+                ->whereHas('user')
                 ->with('user')
                 ->orderByDesc('enrolled_at')
                 ->get();

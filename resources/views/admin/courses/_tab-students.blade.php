@@ -1,4 +1,36 @@
-        <section x-show="tab === 'students'" x-cloak class="space-y-4" x-data="{ importOpen: false }">
+        @php
+            // Same rule the box applies in the browser: a case-insensitive
+            // substring of the username or the name. Worked out here too, so
+            // a link with ?q= opens already narrowed, with no flash of the
+            // full list.
+            $studentNeedle = mb_strtolower($studentSearch);
+            $studentMatches = fn ($e) => $studentNeedle === ''
+                || str_contains(mb_strtolower($e->user->username), $studentNeedle)
+                || str_contains(mb_strtolower($e->user->name), $studentNeedle);
+            $studentShown = $enrollments->filter($studentMatches)->count();
+        @endphp
+        <section x-show="tab === 'students'" x-cloak class="space-y-4"
+                 x-data="{
+                     importOpen: false,
+                     q: @js($studentSearch),
+                     total: {{ $enrollments->count() }},
+                     shown: {{ $studentShown }},
+                     filter() {
+                         const q = this.q.trim().toLowerCase();
+                         let shown = 0;
+                         this.$root.querySelectorAll('tr[data-student-row]').forEach((tr) => {
+                             const hit = q === '' || tr.dataset.username.includes(q) || tr.dataset.name.includes(q);
+                             tr.style.display = hit ? '' : 'none';
+                             if (hit) shown++;
+                         });
+                         this.shown = shown;
+                         // Keep ?q= in the address bar, so a reload or a shared
+                         // link opens with the same search.
+                         const url = new URL(window.location.href);
+                         q === '' ? url.searchParams.delete('q') : url.searchParams.set('q', this.q.trim());
+                         history.replaceState(history.state, '', url);
+                     },
+                 }">
             {{-- Import result banner --}}
             @if (session('enrollment_import_result'))
                 @php $r = session('enrollment_import_result'); @endphp
@@ -51,32 +83,23 @@
                 </div>
             </form>
 
-            {{-- Search, the same way /users does it: a GET that reloads this
-                 tab with ?q=, auto-submitted as you type. The hidden tab
-                 field keeps the reload on the students tab. --}}
+            {{-- Search: filters the table below as you type, no reload (see
+                 filter() above). Still a GET form with the tab field, so
+                 Enter without JavaScript lands on the same narrowed tab. --}}
             <form method="GET" action="{{ route('courses.edit', $course) }}"
-                  x-data
-                  x-init="
-                      if (sessionStorage.getItem('course-students-q-focus') === '1') {
-                          sessionStorage.removeItem('course-students-q-focus');
-                          const input = $el.querySelector('input[name=q]');
-                          if (input) {
-                              input.focus();
-                              input.setSelectionRange(input.value.length, input.value.length);
-                          }
-                      }
-                  "
+                  @submit.prevent="filter()"
                   class="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 bg-white p-3">
                 <input type="hidden" name="tab" value="students" />
                 <input type="text" name="q" placeholder="Search username or name"
                        value="{{ $studentSearch }}"
-                       @input.debounce.500ms="sessionStorage.setItem('course-students-q-focus', '1'); $el.form.submit()"
+                       x-model="q" @input="filter()"
+                       autocomplete="off"
                        class="flex-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm" />
-                @if ($studentSearch !== '')
-                    <span class="text-sm text-slate-700">{{ $enrollments->count() }} of {{ $course->students_count }} match</span>
-                    <a href="{{ route('courses.edit', ['course' => $course, 'tab' => 'students']) }}"
-                       class="rounded-md bg-red-500 px-3 py-1.5 text-sm text-white hover:bg-red-600">Clear</a>
-                @endif
+                <span x-show="q.trim() !== ''" @if ($studentSearch === '') style="display: none" @endif
+                      class="text-sm text-slate-700"><span x-text="shown">{{ $studentShown }}</span> of {{ $enrollments->count() }} match</span>
+                <button type="button" x-show="q.trim() !== ''" @if ($studentSearch === '') style="display: none" @endif
+                        @click="q = ''; filter(); $el.closest('form').querySelector('input[name=q]').focus()"
+                        class="rounded-md bg-red-500 px-3 py-1.5 text-sm text-white hover:bg-red-600">Clear</button>
             </form>
 
             <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
@@ -96,7 +119,10 @@
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                         @forelse ($enrollments as $e)
-                            <tr>
+                            <tr data-student-row
+                                data-username="{{ mb_strtolower($e->user->username) }}"
+                                data-name="{{ mb_strtolower($e->user->name) }}"
+                                @unless ($studentMatches($e)) style="display: none" @endunless>
                                 <td class="px-4 py-3 text-slate-800">{{ $e->user->name }}</td>
                                 <td class="px-4 py-3">
                                     @if ($e->is_active)
@@ -133,14 +159,18 @@
                         @empty
                             <tr>
                                 <td colspan="9" class="px-4 py-8 text-center text-sm text-slate-600">
-                                    @if ($studentSearch !== '')
-                                        No students match "{{ $studentSearch }}".
-                                    @else
-                                        No students enrolled.
-                                    @endif
+                                    No students enrolled.
                                 </td>
                             </tr>
                         @endforelse
+                        @if ($enrollments->isNotEmpty())
+                            <tr x-show="q.trim() !== '' && shown === 0"
+                                @if ($studentShown > 0) style="display: none" @endif>
+                                <td colspan="9" class="px-4 py-8 text-center text-sm text-slate-600">
+                                    No students match "<span x-text="q.trim()">{{ $studentSearch }}</span>".
+                                </td>
+                            </tr>
+                        @endif
                     </tbody>
                 </table>
             </div>
