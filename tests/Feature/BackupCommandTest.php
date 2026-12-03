@@ -68,6 +68,25 @@ class BackupCommandTest extends TestCase
         $this->assertSame(['backups/db-old.sql'], Storage::disk('r2')->files('backups'));
     }
 
+    public function test_public_pictures_on_the_servers_own_disk_are_copied_too(): void
+    {
+        // Production's setup: public pictures on this server's disk, which
+        // would be lost with the server if nothing copied them off it.
+        config(['filesystems.uploads_disk' => 'public']);
+        Storage::fake('public');
+        $this->useBackupBucket();
+        Storage::disk('public')->put('homepage/images/hero.webp', 'hero');
+        Storage::disk('public')->put('banner-slides/s1.webp', 'slide');
+        Storage::disk('r2')->put('course-media/1/materials/a.webp', 'img');
+
+        $this->artisan('backup:run')->assertSuccessful();
+
+        $backup = Storage::disk('backup');
+        $backup->assertExists('files/public/homepage/images/hero.webp');
+        $backup->assertExists('files/public/banner-slides/s1.webp');
+        $backup->assertExists('files/r2/course-media/1/materials/a.webp');
+    }
+
     public function test_files_already_copied_are_not_copied_again_and_deleted_ones_are_kept(): void
     {
         $this->useBackupBucket();

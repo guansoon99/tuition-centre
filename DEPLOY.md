@@ -868,7 +868,8 @@ for.
 
 **With a backup bucket (recommended).** Set these in `.env` and the dump goes
 to a bucket of its own, together with a copy of every uploaded file
-(submissions, material PDFs, lesson media, banners) under `files/<disk>/`:
+(submissions, material PDFs, lesson media under `files/r2/`; the homepage
+pictures, banner slides and logo from this server's disk under `files/public/`):
 
 ```
 BACKUP_R2_BUCKET=tuition-backup
@@ -887,7 +888,7 @@ everything that exists today.
 
 **Without one** (no `BACKUP_R2_BUCKET`): the database only, into `backups/` in
 the site's private bucket, as before. Uploaded files are then not backed up
-anywhere: they exist only in R2.
+anywhere: R2 files exist only in R2, public pictures only on this server.
 
 It holds rows, not files, so a dump stays small: a few hundred KB today, and
 still modest at a few thousand students.

@@ -22,10 +22,11 @@ use Symfony\Component\Process\Process;
  *
  *   - The `backup` disk, when BACKUP_R2_BUCKET is set: a bucket of its own
  *     with its own access key. The database dump goes under backups/, and
- *     every uploaded file (submissions, material PDFs, lesson media,
- *     banners) is copied under files/<disk>/. Uploads live only in R2, so
- *     without that copy a leaked site key or a bad delete would take them
- *     with nothing to restore from. Copies are incremental (only files not
+ *     every uploaded file (submissions, material PDFs, lesson media, and
+ *     the public pictures: homepage, banners, logo) is copied under
+ *     files/<disk>/. Without that copy a leaked site key, a bad delete or a
+ *     lost server would take them with nothing to restore from. Copies are
+ *     incremental (only files not
  *     already there) and never deleted, so a file removed from the site can
  *     still be recovered.
  *
@@ -127,13 +128,18 @@ class BackupToR2 extends Command
             && filled(config('filesystems.disks.backup.key'));
     }
 
-    /** The disks uploads live on, each once. */
+    /**
+     * The disks uploads live on, each once: the private bucket, and the
+     * disk public pictures (homepage, banners, logo) are saved to. That one
+     * is often this server's own disk, which is exactly why it needs a copy
+     * elsewhere: it goes down with the server.
+     */
     private function fileSources(): array
     {
         $disks = [PrivateFile::disk()];
         $public = PublicFile::disk();
 
-        if ($public !== PrivateFile::disk() && config("filesystems.disks.{$public}.driver") === 's3') {
+        if ($public !== PrivateFile::disk()) {
             $disks[] = $public;
         }
 
