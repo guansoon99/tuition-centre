@@ -74,7 +74,6 @@ class CalendarHolidayEventTest extends TestCase
             'date' => self::MERDEKA,
             'color' => 'blue',
             'display_style' => Event::STYLE_BACKGROUND,
-            'created_by_user_id' => $user->id,
         ]);
 
         $feed = collect($this->feed($user))->where('start', self::MERDEKA);
@@ -100,7 +99,6 @@ class CalendarHolidayEventTest extends TestCase
             'date' => self::MERDEKA,
             'color' => 'blue',
             'display_style' => Event::STYLE_BACKGROUND,
-            'created_by_user_id' => $user->id,
         ]);
 
         $onTheDay = collect($this->feed($user))->where('start', self::MERDEKA);
@@ -129,7 +127,6 @@ class CalendarHolidayEventTest extends TestCase
             'date' => self::MERDEKA,
             'color' => 'green',
             'display_style' => Event::STYLE_BACKGROUND,
-            'created_by_user_id' => $user->id,
         ]);
 
         $mine = collect($this->feed($user))->firstWhere('title', 'Green Highlight');
@@ -160,7 +157,6 @@ class CalendarHolidayEventTest extends TestCase
             'date' => '2026-09-02',
             'color' => 'red',
             'display_style' => Event::STYLE_BACKGROUND,
-            'created_by_user_id' => $user->id,
         ]);
 
         $feed = collect($this->feed($user));

@@ -30,7 +30,6 @@ class Announcement extends Model
         'ends_at',
         'sort_order',
         'is_active',
-        'created_by_user_id',
     ];
 
     protected $casts = [
@@ -55,11 +54,6 @@ class Announcement extends Model
     public function course(): BelongsTo
     {
         return $this->belongsTo(Course::class);
-    }
-
-    public function creator(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'created_by_user_id');
     }
 
     protected function audienceLabel(): Attribute

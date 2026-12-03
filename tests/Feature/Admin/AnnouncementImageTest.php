@@ -70,7 +70,6 @@ class AnnouncementImageTest extends TestCase
             'starts_at' => now()->subDay(),
             'ends_at' => now()->addDay(),
             'sort_order' => 1,
-            'created_by_user_id' => $this->admin->id,
         ], $attrs));
     }
 

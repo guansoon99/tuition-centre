@@ -36,7 +36,6 @@ class DashboardBannerTest extends TestCase
             'course_id' => null,
             'starts_at' => now()->subHour(),
             'is_active' => true,
-            'created_by_user_id' => $admin->id,
         ]);
 
         $html = $this->actingAs($student)->get('/')->assertOk()->getContent();

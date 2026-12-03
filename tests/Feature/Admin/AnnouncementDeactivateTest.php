@@ -54,7 +54,6 @@ class AnnouncementDeactivateTest extends TestCase
             'body' => 'Hello',
             'audience' => 'all',
             'starts_at' => now()->subHour(),
-            'created_by_user_id' => $this->admin->id,
         ], $overrides));
     }
 

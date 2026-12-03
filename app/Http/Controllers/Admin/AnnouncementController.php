@@ -51,7 +51,6 @@ class AnnouncementController extends Controller
             'ends_at' => $this->parseMoment($request->input('ends_at')),
             // Auto-append to the end of the existing order.
             'sort_order' => (int) Announcement::max('sort_order') + 1,
-            'created_by_user_id' => $request->user()->id,
         ];
 
         if ($type === Announcement::TYPE_IMAGE && $request->hasFile('image')) {

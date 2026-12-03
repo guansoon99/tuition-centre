@@ -114,12 +114,10 @@ class RouteAccessMatrixTest extends TestCase
         $announcement = Announcement::create([
             'title' => 'Notice', 'body' => 'x', 'type' => Announcement::TYPE_TEXT,
             'is_active' => true, 'sort_order' => 1, 'audience' => 'all',
-            'created_by_user_id' => $victim->id,
         ]);
         $event = Event::create([
             'title' => 'Staff Day', 'date' => now()->addWeek()->format('Y-m-d'),
             'color' => 'blue', 'display_style' => 'pill',
-            'created_by_user_id' => $victim->id,
         ]);
         $slide = BannerSlide::create([
             'image_path' => 'banner/x.jpg', 'title' => 'Slide',

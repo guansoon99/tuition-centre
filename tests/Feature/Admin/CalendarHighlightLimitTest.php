@@ -43,7 +43,6 @@ class CalendarHighlightLimitTest extends TestCase
             'date' => $date,
             'color' => 'blue',
             'display_style' => $style,
-            'created_by_user_id' => User::factory()->create()->id,
         ]);
     }
 

@@ -54,7 +54,6 @@ class CalendarModalPermissionTest extends TestCase
         return $this->actingAs($as)->get('/calendar')->assertOk()->getContent();
     }
 
-    /** events.created_by_user_id is NOT NULL, so an author is required. */
     private function existingEvent(): Event
     {
         return Event::create([
@@ -62,7 +61,6 @@ class CalendarModalPermissionTest extends TestCase
             'date' => '2026-08-26',
             'color' => Event::COLOR_DEFAULT,
             'display_style' => Event::STYLE_DEFAULT,
-            'created_by_user_id' => User::factory()->create()->id,
         ]);
     }
 

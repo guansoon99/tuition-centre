@@ -98,7 +98,6 @@ class EventController extends Controller
             'date' => $request->input('date'),
             'color' => $request->input('color', Event::COLOR_DEFAULT),
             'display_style' => $request->input('display_style', Event::STYLE_DEFAULT),
-            'created_by_user_id' => $request->user()->id,
         ]);
 
         if ($request->wantsJson()) {
